@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import Swal from "sweetalert2";
 
 async function accessRequest(endpoint, token, body, signal) {
   const response = await fetch(`/.netlify/functions/${endpoint}`, {
@@ -22,6 +23,47 @@ async function accessRequest(endpoint, token, body, signal) {
   if (!response.ok) throw new Error("Prolific access is unavailable");
   return response.json();
 }
+
+const requestResultAlerts = new Map([
+  [
+    "accepted",
+    {
+      icon: "success",
+      title: "Request accepted",
+      text: "Request accepted for email delivery. Recheck your access after you join the workspace.",
+    },
+  ],
+  [
+    "delivery_unconfirmed",
+    {
+      icon: "warning",
+      title: "Email delivery could not be confirmed",
+      text: "Check with the project owner before sending another request.",
+    },
+  ],
+  [
+    "member",
+    {
+      icon: "info",
+      title: "You already have workspace access",
+      text: "You can create your Prolific study once the access check finishes.",
+    },
+  ],
+  [
+    "invalid_token",
+    {
+      icon: "error",
+      title: "Prolific API token rejected",
+      text: "Update your Prolific API token in EasyEyes and recheck access.",
+    },
+  ],
+]);
+
+const requestFailureAlert = {
+  icon: "error",
+  title: "Request could not be confirmed",
+  text: "Try again.",
+};
 
 function ProlificAccessDialog({ access, token, close, recheck }) {
   const dialog = useRef(null);
@@ -46,12 +88,7 @@ function ProlificAccessDialog({ access, token, close, recheck }) {
 
   const submit = async (event) => {
     event.preventDefault();
-    if (
-      pending.current ||
-      status === "accepted" ||
-      status === "delivery_unconfirmed"
-    )
-      return;
+    if (pending.current || status === "delivery_unconfirmed") return;
     const controller = new AbortController();
     pending.current = controller;
     setStatus("sending");
@@ -61,20 +98,29 @@ function ProlificAccessDialog({ access, token, close, recheck }) {
         token,
         { projectId: access.projectId, note },
         controller.signal,
-      );
+      ).catch(() => null);
       if (controller.signal.aborted) return;
-      if (result.status === "member" || result.status === "invalid_token") {
-        recheck();
-      } else if (
-        result.status === "accepted" ||
-        result.status === "delivery_unconfirmed"
-      ) {
-        setStatus(result.status);
-      } else {
-        setStatus("failed");
+
+      const outcome = result?.status;
+      const alert = requestResultAlerts.get(outcome) ?? requestFailureAlert;
+      dialog.current.close();
+
+      if (outcome === "accepted") {
+        dismiss();
+        void Swal.fire(alert);
+        return;
       }
-    } catch {
-      if (!controller.signal.aborted) setStatus("failed");
+      if (outcome === "member" || outcome === "invalid_token") {
+        recheck();
+        void Swal.fire(alert);
+        return;
+      }
+
+      await Swal.fire(alert);
+      if (!controller.signal.aborted) {
+        setStatus(outcome === "delivery_unconfirmed" ? outcome : "idle");
+        dialog.current.showModal();
+      }
     } finally {
       pending.current = null;
     }
@@ -112,17 +158,9 @@ function ProlificAccessDialog({ access, token, close, recheck }) {
             readOnly={status !== "idle"}
           />
         </label>
-        <p aria-live="polite">
-          {status === "sending" && "Sending request…"}
-          {status === "accepted" &&
-            "Request accepted for email delivery. Recheck your access after you join the workspace."}
-          {status === "delivery_unconfirmed" &&
-            "Email delivery could not be confirmed. Check with the project owner before sending another request."}
-          {status === "failed" &&
-            "The request could not be confirmed. Try again."}
-        </p>
+        <p aria-live="polite">{status === "sending" && "Sending request…"}</p>
         <div className="prolific-access-dialog-buttons">
-          {status !== "accepted" && status !== "delivery_unconfirmed" && (
+          {status !== "delivery_unconfirmed" && (
             <button
               type="submit"
               className="btn-ee btn-ee-primary"

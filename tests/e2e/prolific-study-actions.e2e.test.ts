@@ -21,7 +21,7 @@ test.beforeEach(async ({ page }) => {
         message
           .location()
           .url.endsWith("/.netlify/functions/prolific-access-request") &&
-        message.text().includes("503")
+        /\b(?:401|503)\b/.test(message.text())
       )
     )
       unexpectedBrowserErrors.push(message.text());
@@ -227,7 +227,9 @@ test("A2, A6–A8: requests access, retries with its note, and rechecks membersh
       name: "Request project access to create Prolific study",
     })
     .click();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", {
+    name: "Request Prolific project access",
+  });
   await expect(dialog).toContainText("_prolific1ProjectID");
   await expect(dialog).toContainText("owner@example.com");
   await expect(dialog).toContainText("scientist@example.com");
@@ -237,11 +239,21 @@ test("A2, A6–A8: requests access, retries with its note, and rechecks membersh
   await note.fill("Please add me.");
   const send = dialog.getByRole("button", { name: "Send request" });
   await send.click();
-  await expect(dialog).toContainText("Try again");
+  const failure = page.getByRole("dialog", {
+    name: "Request could not be confirmed",
+  });
+  await expect(failure.locator(".swal2-error")).toBeVisible();
+  await expect(failure).toContainText("Try again.");
+  await failure.getByRole("button", { name: "OK" }).click();
   await expect(note).toHaveValue("Please add me.");
   await send.click();
-  await expect(dialog).toContainText("Request accepted");
-  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+  const success = page.getByRole("dialog", { name: "Request accepted" });
+  await expect(success).toContainText(
+    "Request accepted for email delivery. Recheck your access after you join the workspace.",
+  );
+  await expect(success.locator(".swal2-success")).toBeVisible();
+  await success.getByRole("button", { name: "OK" }).click();
   member = true;
   await page.getByRole("button", { name: "Recheck Prolific access" }).click();
   await expect(
@@ -249,6 +261,66 @@ test("A2, A6–A8: requests access, retries with its note, and rechecks membersh
   ).toBeVisible();
   expect(submits).toBe(2);
 });
+
+for (const [outcome, title, icon] of [
+  ["member", "You already have workspace access", "info"],
+  ["invalid_token", "Prolific API token rejected", "error"],
+]) {
+  test(`A6–A8: send reports ${outcome} and rechecks access`, async ({
+    page,
+  }) => {
+    let submitted = false;
+    await page.route("**/.netlify/functions/prolific-access", (route) =>
+      route.fulfill({
+        json: submitted
+          ? { status: outcome }
+          : {
+              status: "nonmember",
+              projectId: route.request().postDataJSON().projectId,
+              requesterEmail: "scientist@example.com",
+              ownerEmail: "owner@example.com",
+            },
+      }),
+    );
+    await page.route(
+      "**/.netlify/functions/prolific-access-request",
+      (route) => {
+        submitted = true;
+        return route.fulfill({
+          status: outcome === "invalid_token" ? 401 : 200,
+          json: { status: outcome },
+        });
+      },
+    );
+    await selectStudy(page, "Study without ID");
+    await page
+      .getByRole("button", {
+        name: "Request project access to create Prolific study",
+      })
+      .click();
+    const dialog = page.getByRole("dialog", {
+      name: "Request Prolific project access",
+    });
+    await dialog.getByRole("button", { name: "Send request" }).click();
+    const alert = page.getByRole("dialog", { name: title });
+    await expect(alert.locator(`.swal2-${icon}`)).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    await alert.getByRole("button", { name: "OK" }).click();
+    if (outcome === "member") {
+      await expect(
+        page.getByRole("button", {
+          name: "Create Prolific study to run online",
+        }),
+      ).toBeVisible();
+    } else {
+      await expect(
+        actionArea(page).getByText(
+          "Update your Prolific API token in EasyEyes and recheck access.",
+        ),
+      ).toBeVisible();
+    }
+  });
+}
 
 test("A3–A5: pending and unavailable checks preserve Run and ignore a previous study", async ({
   page,
@@ -415,7 +487,14 @@ test("A7: unconfirmed Mailtrap delivery preserves the note and disables resendin
   await note.fill("Please add me.");
   const send = dialog.getByRole("button", { name: "Send request" });
   await send.click();
-  await expect(dialog).toContainText("Email delivery could not be confirmed.");
+  const warning = page.getByRole("dialog", {
+    name: "Email delivery could not be confirmed",
+  });
+  await expect(warning.locator(".swal2-warning")).toBeVisible();
+  await expect(warning).toContainText(
+    "Check with the project owner before sending another request.",
+  );
+  await warning.getByRole("button", { name: "OK" }).click();
   await expect(note).toHaveValue("Please add me.");
   await expect(send).toHaveCount(0);
 });
