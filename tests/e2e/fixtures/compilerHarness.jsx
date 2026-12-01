@@ -96,6 +96,12 @@ const functions = {
 
 function CompilerHarness() {
   const [selectedId, setSelectedId] = React.useState("newlyCompiled");
+  const [prolificToken, setProlificToken] =
+    React.useState("e2e-prolific-token");
+  React.useEffect(() => {
+    window.__EASYEYES_E2E__.setProlificToken = setProlificToken;
+    return () => delete window.__EASYEYES_E2E__.setProlificToken;
+  }, []);
   const study = studies[selectedId];
   const user = React.useMemo(
     () => ({
@@ -129,7 +135,7 @@ function CompilerHarness() {
           user={user}
           activeExperiment={{ id: study.id, name: study.name }}
           projectName={study.name}
-          prolificToken="e2e-prolific-token"
+          prolificToken={prolificToken}
           currentProlificConfig={study.config}
           experimentStatus={study.runnable ? "RUNNING" : "INACTIVE"}
           viewingPreviousExperiment={study.previous}
