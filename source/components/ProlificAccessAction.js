@@ -139,20 +139,20 @@ function ProlificAccessDialog({ access, token, close, recheck }) {
     >
       <h2 id={titleId}>Request Prolific project access</h2>
       <p>
-        EasyEyes couldn’t enable Prolific study creation because your account
-        isn’t a member of the EasyEyes Prolific workspace.
+        Prolific couldn’t create your study. Either your account isn’t a member
+        of the selected project, or the project ID is wrong.
       </p>
       <p className="popup-id-line">_prolific1ProjectID {access.projectId}</p>
       <p>
-        Ask the project owner, {access.ownerEmail}, to add your Prolific account
-        ({access.requesterEmail}) to the workspace. Once you have access, try
-        creating the study again.
+        Check the ID in your spreadsheet. If it is correct, ask the project
+        owner to add your Prolific account (denis.pelli@easyeyes.app) to the
+        project. You’re prolific account is {access.requesterEmail}.
       </p>
       <p>
         Or you can use this form to request access. Add a note if you’d like,
-        then click <strong>{sendRequestLabel}</strong> to email the project
-        owner.
+        then click <strong>{sendRequestLabel}</strong>.
       </p>
+      <p>Once you have access, try compiling the study again.</p>
       <form onSubmit={submit}>
         <label>
           Optional note
