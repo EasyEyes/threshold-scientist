@@ -66,6 +66,7 @@ const requestFailureAlert = {
 };
 
 function ProlificAccessDialog({ access, token, close, recheck }) {
+  const sendRequestLabel = "Send request";
   const dialog = useRef(null);
   const pending = useRef(null);
   const titleId = useId();
@@ -147,6 +148,11 @@ function ProlificAccessDialog({ access, token, close, recheck }) {
         ({access.requesterEmail}) to the workspace. Once you have access, try
         creating the study again.
       </p>
+      <p>
+        Or you can use this form to request access. Add a note if you’d like,
+        then click <strong>{sendRequestLabel}</strong> to email the project
+        owner.
+      </p>
       <form onSubmit={submit}>
         <label>
           Optional note
@@ -166,7 +172,7 @@ function ProlificAccessDialog({ access, token, close, recheck }) {
               className="btn-ee btn-ee-primary"
               disabled={status === "sending"}
             >
-              Send request
+              {sendRequestLabel}
             </button>
           )}
           <button type="button" className="btn-ee" onClick={dismiss}>
