@@ -279,12 +279,16 @@ test("A3–A5: pending and unavailable checks preserve Run and ignore a previous
     page.getByRole("button", { name: "Open Prolific study" }),
   ).toBeVisible();
   await expect(
-    page.getByText("EasyEyes couldn’t check Prolific access."),
+    page.getByText(
+      "We couldn’t verify your Prolific project access. If this continues, contact EasyEyes team.",
+    ),
   ).toHaveCount(0);
 
   await selectStudy(page, "Study without ID");
   await expect(
-    page.getByText("EasyEyes couldn’t check Prolific access."),
+    page.getByText(
+      "We couldn’t verify your Prolific project access. If this continues, contact EasyEyes team.",
+    ),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Run", exact: true }),

@@ -224,7 +224,7 @@ export function ProlificAccessAction({
         <span role="status">
           {access.status === "invalid_token"
             ? "Update your Prolific API token in EasyEyes and recheck access."
-            : "EasyEyes couldn’t check Prolific access."}
+            : "We couldn’t verify your Prolific project access. If this continues, contact EasyEyes team."}
         </span>
       )}
       <button className="button-grey button-small" onClick={recheck}>
