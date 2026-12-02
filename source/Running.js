@@ -198,19 +198,20 @@ export default class Running extends Component {
         this.props.functions.handleSetProjectList(updatedProjects);
       });
       markCompilePhase("activation-requested");
+      if (await this.checkPavloviaCredit()) {
+        console.log(
+          `[Pavlovia credit] Not setting study ${activeExperiment.id} to RUNNING: it has no license or assigned credit.`,
+        );
+        return;
+      }
       result = await runExperiment(
         user,
         activeExperiment,
         user.currentExperiment.experimentUrl,
       );
-      this.setState({
-        needsPavloviaCredit:
-          result?.activationFailure === "insufficient-credits",
-      });
-      if (
-        result?.newStatus === "RUNNING" &&
-        !(await this.checkPavloviaCredit())
-      ) {
+      if (result?.activationFailure === "insufficient-credits")
+        this.setState({ needsPavloviaCredit: true });
+      if (result?.newStatus === "RUNNING") {
         markCompilePhase("activation-set-running");
         await this.waitForPavloviaReady();
         markCompilePhase("pavlovia-ready");

@@ -97,10 +97,12 @@ describe("Pavlovia activation", () => {
     },
   );
 
-  it("treats a RUNNING study without license or credit as needing credit, without waiting for Pavlovia", async () => {
+  it("does not set a study without license or assigned credit to RUNNING", async () => {
     getAllProjects.mockResolvedValue([]);
+    runExperiment.mockClear();
     runExperiment.mockResolvedValue({ newStatus: "RUNNING" });
     getPavloviaNeedsCredit.mockResolvedValue(true);
+    const log = jest.spyOn(console, "log").mockImplementation(() => {});
     const running = new Running({
       activeExperiment: { id: 42, name: "compiled-study" },
       user: { currentExperiment: { experimentUrl: "https://example.test" } },
@@ -113,9 +115,13 @@ describe("Pavlovia activation", () => {
     try {
       await running.setModeToRun();
       expect(setState).toHaveBeenLastCalledWith({ needsPavloviaCredit: true });
+      expect(runExperiment).not.toHaveBeenCalled();
       expect(waitForReady).not.toHaveBeenCalled();
+      expect(running._isActivating).toBe(false);
     } finally {
       Swal.close();
+      log.mockRestore();
+      getPavloviaNeedsCredit.mockReset();
     }
   });
 
