@@ -729,6 +729,7 @@ export const prolificCreateDraft = async (
       : {}),
   };
 
+  console.log("[Prolific] create study request:", payload);
   let response;
   try {
     response = await fetch(prolificStudyDraftApiUrl, {
@@ -750,6 +751,10 @@ export const prolificCreateDraft = async (
   let result;
   try {
     result = await response.json();
+    console.log(
+      `[Prolific] create study response (HTTP ${response.status}):`,
+      result,
+    );
   } catch {
     throw new Error(
       `The Prolific study creation service returned an unreadable response (HTTP ${response.status}). Check your Prolific project before retrying; EasyEyes could not confirm whether a draft was created.`,
