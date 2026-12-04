@@ -75,6 +75,12 @@ export const prolificStudyCreationError = (
     parameters.push("_prolific3CustomBlockList");
   if (/custom_allowlist|_prolific3CustomAllowList/i.test(explanation))
     parameters.push("_prolific3CustomAllowList");
+  if (/fixed_screen_out_reward/i.test(explanation))
+    parameters.push("_prolific3IncompatibilityPayment");
+  else if (/\bslots\b/i.test(explanation))
+    parameters.push("_prolific3IncompatibilityMaxProportion");
+  else if (/screen.?out|screened_out/i.test(explanation))
+    parameters.push("_prolific3IncompatibilityReturn");
   if (
     error?.detail?.project ||
     error?.project ||
@@ -103,5 +109,8 @@ export const prolificStudyCreationError = (
       status ? ` (HTTP ${status})` : ""
     } did not confirm a valid unpublished study. Check your Prolific project before retrying.`;
   }
+  if (parameters.includes("_prolific3IncompatibilityReturn"))
+    message +=
+      "\n\nProlific offers screen-outs only to some workspaces. If yours lacks them, set _prolific3IncompatibilityReturn to customPath.";
   return new Error(message);
 };

@@ -87,6 +87,76 @@ const completedExperimentParameter = "_prolific3AllowCompletedExperiment";
 const screenerSetParameter = "_prolific2ScreenerSet";
 const completionGroupParameter = "_prolific2CompletionPathAddToGroup";
 const abortedGroupParameter = "_prolific2AbortedAddToGroup";
+const incompatibilityReturnParameter = "_prolific3IncompatibilityReturn";
+const incompatibilityPaymentParameter = "_prolific3IncompatibilityPayment";
+const incompatibilityMaxProportionParameter =
+  "_prolific3IncompatibilityMaxProportion";
+
+// Studies compiled before these parameters existed keep the custom path.
+const incompatibleCompletionCodeSettings = (prolificConfig, reward, places) => {
+  const mode =
+    String(prolificConfig[incompatibilityReturnParameter] ?? "").trim() ||
+    "customPath";
+  if (mode === "customPath") {
+    return {
+      code_type: COMPLETION_CODE_TYPE.INCOMPATIBLE_DEVICE,
+      actions: [
+        {
+          action: COMPLETION_CODE_ACTION.REQUEST_RETURN,
+          return_reason: "Incompatible device",
+        },
+      ],
+    };
+  }
+  if (mode !== "screenOut") {
+    throw new Error(
+      `${incompatibilityReturnParameter} must be customPath or screenOut, not "${mode}".`,
+    );
+  }
+
+  const paymentValue = String(
+    prolificConfig[incompatibilityPaymentParameter] ?? "",
+  ).trim();
+  const payment = paymentValue === "" ? 0.5 : Number(paymentValue);
+  const screenOutReward = Math.round(payment * 100);
+  if (!Number.isFinite(payment) || screenOutReward <= 0) {
+    throw new Error(
+      `${incompatibilityPaymentParameter} must be a positive amount in USD, not "${paymentValue}".`,
+    );
+  }
+  if (screenOutReward >= reward) {
+    throw new Error(
+      `${incompatibilityPaymentParameter} (${(screenOutReward / 100).toFixed(
+        2,
+      )} USD) must be less than the study payment (${(reward / 100).toFixed(
+        2,
+      )} USD) set by _online2Pay and _online2PayPerHour. Prolific requires the screen-out payment to be smaller.`,
+    );
+  }
+
+  const proportionValue = String(
+    prolificConfig[incompatibilityMaxProportionParameter] ?? "",
+  ).trim();
+  const proportion = proportionValue === "" ? 1 : Number(proportionValue);
+  if (!Number.isFinite(proportion) || proportion <= 0) {
+    throw new Error(
+      `${incompatibilityMaxProportionParameter} must be a positive number, not "${proportionValue}".`,
+    );
+  }
+  // toPrecision drops float noise, e.g. 1.1 * 10 = 11.000000000000002.
+  const slots = Math.ceil(Number((proportion * places).toPrecision(12)));
+
+  return {
+    code_type: COMPLETION_CODE_TYPE.SCREENED_OUT,
+    actions: [
+      {
+        action: COMPLETION_CODE_ACTION.FIXED_SCREEN_OUT_PAYMENT,
+        fixed_screen_out_reward: screenOutReward,
+        slots,
+      },
+    ],
+  };
+};
 
 const resolveStudyIds = (projectStudies, value, parameter) => {
   const names = value
@@ -354,6 +424,16 @@ export const prolificCreateDraft = async (
   const reward = parseInt(
     parseFloat((pay + payPerHour * hours).toFixed(2) * 100),
   );
+  const totalAvailablePlaces = isNaN(
+    parseInt(prolificConfig._participantsHowMany),
+  )
+    ? 1
+    : parseInt(prolificConfig._participantsHowMany);
+  const incompatibleCodeSettings = incompatibleCompletionCodeSettings(
+    prolificConfig,
+    reward,
+    totalAvailablePlaces,
+  );
   const completionPathMapping = {
     manuallyReview: COMPLETION_CODE_ACTION.MANUALLY_REVIEW,
     approveAndPay: COMPLETION_CODE_ACTION.AUTOMATICALLY_APPROVE,
@@ -590,13 +670,7 @@ export const prolificCreateDraft = async (
       },
       {
         code: incompatibleCompletionCode,
-        code_type: COMPLETION_CODE_TYPE.INCOMPATIBLE_DEVICE,
-        actions: [
-          {
-            action: COMPLETION_CODE_ACTION.REQUEST_RETURN,
-            return_reason: "Incompatible device",
-          },
-        ],
+        ...incompatibleCodeSettings,
       },
       {
         code: abortedCompletionCode,
@@ -604,9 +678,7 @@ export const prolificCreateDraft = async (
         actions: abortedActions,
       },
     ],
-    total_available_places: isNaN(parseInt(prolificConfig._participantsHowMany))
-      ? 1
-      : parseInt(prolificConfig._participantsHowMany),
+    total_available_places: totalAvailablePlaces,
     estimated_completion_time: isNaN(
       parseInt(prolificConfig._participantDurationMinutes),
     )

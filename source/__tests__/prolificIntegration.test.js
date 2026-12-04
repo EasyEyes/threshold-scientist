@@ -1173,6 +1173,134 @@ describe("Prolific Integration - New Parameters", () => {
     });
   });
 
+  describe("_prolific3IncompatibilityReturn", () => {
+    const createDraft = () =>
+      prolificCreateDraft(
+        mockUser,
+        mockInternalName,
+        mockCompletionCode,
+        mockIncompatibleCode,
+        mockAbortedCode,
+        mockToken,
+      );
+    const incompatibleEntry = () =>
+      getDraftRequestBody().completion_codes.find(
+        (entry) => entry.code === mockIncompatibleCode,
+      );
+
+    it.each([undefined, "", "customPath"])(
+      "uses the Device incompatible return path for %p",
+      async (mode) => {
+        mockUser.currentExperiment._prolific3IncompatibilityReturn = mode;
+        mockUser.currentExperiment._prolific3IncompatibilityPayment = "0.25";
+        await createDraft();
+        expect(incompatibleEntry()).toEqual({
+          code: mockIncompatibleCode,
+          code_type: COMPLETION_CODE_TYPE.INCOMPATIBLE_DEVICE,
+          actions: [
+            {
+              action: COMPLETION_CODE_ACTION.REQUEST_RETURN,
+              return_reason: "Incompatible device",
+            },
+          ],
+        });
+      },
+    );
+
+    it("screens out with the glossary defaults of $0.50 and one slot per participant", async () => {
+      mockUser.currentExperiment._prolific3IncompatibilityReturn = "screenOut";
+      await createDraft();
+      expect(incompatibleEntry()).toEqual({
+        code: mockIncompatibleCode,
+        code_type: COMPLETION_CODE_TYPE.SCREENED_OUT,
+        actions: [
+          {
+            action: COMPLETION_CODE_ACTION.FIXED_SCREEN_OUT_PAYMENT,
+            fixed_screen_out_reward: 50,
+            slots: 10,
+          },
+        ],
+      });
+    });
+
+    it.each([
+      ["1.1", 11],
+      ["0.01", 1],
+      ["2.55", 26],
+    ])(
+      "rounds _prolific3IncompatibilityMaxProportion %s of 10 participants up to %i slots",
+      async (proportion, slots) => {
+        Object.assign(mockUser.currentExperiment, {
+          _prolific3IncompatibilityReturn: "screenOut",
+          _prolific3IncompatibilityPayment: "0.3",
+          _prolific3IncompatibilityMaxProportion: proportion,
+        });
+        await createDraft();
+        expect(incompatibleEntry().actions[0]).toMatchObject({
+          fixed_screen_out_reward: 30,
+          slots,
+        });
+      },
+    );
+
+    it.each([
+      [
+        { _prolific3IncompatibilityReturn: "screenout" },
+        /_prolific3IncompatibilityReturn must be customPath or screenOut/,
+      ],
+      [
+        { _prolific3IncompatibilityPayment: "free" },
+        /_prolific3IncompatibilityPayment must be a positive amount/,
+      ],
+      [
+        { _prolific3IncompatibilityPayment: "10" },
+        /_prolific3IncompatibilityPayment \(10\.00 USD\) must be less than the study payment \(10\.00 USD\)/,
+      ],
+      [
+        { _prolific3IncompatibilityMaxProportion: "0" },
+        /_prolific3IncompatibilityMaxProportion must be a positive number/,
+      ],
+    ])(
+      "blocks draft creation for invalid settings %j",
+      async (settings, message) => {
+        Object.assign(
+          mockUser.currentExperiment,
+          { _prolific3IncompatibilityReturn: "screenOut" },
+          settings,
+        );
+        await expect(createDraft()).rejects.toThrow(message);
+        expect(global.fetch).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      [
+        "Fixed screen out payment is not available for this workspace.",
+        /rejected _prolific3IncompatibilityReturn.*\n[\s\S]*set _prolific3IncompatibilityReturn to customPath/,
+      ],
+      [
+        "fixed_screen_out_reward: Must be at least 14.",
+        /rejected _prolific3IncompatibilityPayment/,
+      ],
+      [
+        "slots: Must be at least 1.",
+        /rejected _prolific3IncompatibilityMaxProportion/,
+      ],
+    ])(
+      "names the spreadsheet parameter when Prolific says %j",
+      async (detail, message) => {
+        mockUser.currentExperiment._prolific3IncompatibilityReturn =
+          "screenOut";
+        global.fetch.mockResolvedValue({
+          ok: false,
+          status: 400,
+          json: async () => ({ error: { status: 400, detail } }),
+        });
+        await expect(createDraft()).rejects.toThrow(message);
+      },
+    );
+  });
+
   describe("glossaryData fallback defaults", () => {
     it("uses glossaryData title default when titleOfStudy is empty", async () => {
       mockUser.currentExperiment.titleOfStudy = "";
