@@ -30,6 +30,7 @@ describe("Prolific Integration - New Parameters", () => {
   beforeEach(() => {
     // Reset all mocks before each test
     jest.clearAllMocks();
+    global.fetch.mockReset();
     clearProlificMetadataCache();
 
     // Setup default values
@@ -85,6 +86,282 @@ describe("Prolific Integration - New Parameters", () => {
     );
     return JSON.parse(postCall[1].body);
   };
+
+  it("uses the selected project for screener and participant group lookups", async () => {
+    Object.assign(mockUser.currentExperiment, {
+      prolificWorkspaceProjectId: "project-123",
+      _prolific2ScreenerSet: "Screen",
+      _prolific2CompletionPathAddToGroup: "Completed",
+    });
+    global.fetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ results: [{ id: "screen", name: "Screen" }] }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ results: [{ id: "group", name: "Completed" }] }),
+      });
+    await prolificCreateDraft(
+      mockUser,
+      mockInternalName,
+      mockCompletionCode,
+      mockIncompatibleCode,
+      mockAbortedCode,
+      mockToken,
+    );
+    expect(global.fetch.mock.calls.slice(0, 2).map(([url]) => url)).toEqual([
+      "/.netlify/functions/prolific/filter-sets/?project_id=project-123",
+      "/.netlify/functions/prolific/participant-groups/?project_id=project-123",
+    ]);
+    expect(getDraftRequestBody().filter_set_id).toBe("screen");
+  });
+
+  it("distinguishes failed progress lookups from a successful empty list", async () => {
+    const activeStudy = { status: "ACTIVE", total_available_places: 10 };
+    global.fetch
+      .mockResolvedValueOnce({ json: async () => activeStudy })
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        json: async () => ({ error: "Unavailable" }),
+      })
+      .mockResolvedValueOnce({ json: async () => activeStudy })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ results: [] }) });
+    await expect(
+      getProlificStudySubmissions(mockToken, "study-id"),
+    ).resolves.toBe("Active. Submission progress unavailable");
+    await expect(
+      getProlificStudySubmissions(mockToken, "study-id"),
+    ).resolves.toBe("Active. 0/10 in progress");
+  });
+
+  describe("including participants from previous studies", () => {
+    const includeParameter = "_prolific3ParticipantInPreviousStudyInclude";
+    const projectStudiesUrl =
+      "/.netlify/functions/prolific/projects/project-123/studies/";
+    const createDraft = () =>
+      prolificCreateDraft(
+        mockUser.currentExperiment,
+        "ColorRsvp21",
+        mockCompletionCode,
+        mockIncompatibleCode,
+        mockAbortedCode,
+        mockToken,
+      );
+    const earlierStudy = {
+      id: "previous-study-id",
+      name: "Letters and reading",
+      internal_name: "ColorRSVP17",
+    };
+    const respondWithStudies = (results) =>
+      global.fetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ results }),
+      });
+
+    beforeEach(() => {
+      mockUser.currentExperiment.prolificWorkspaceProjectId = "project-123";
+      mockUser.currentExperiment[includeParameter] = " ColorRsvp17 ";
+    });
+
+    it("sends the previous study's ID using its case-insensitive internal name", async () => {
+      respondWithStudies([
+        { id: "another-study", name: "ColorRsvp17", internal_name: "Other" },
+        earlierStudy,
+      ]);
+      mockUser.currentExperiment._prolific3ApprovalRate = "95,100";
+
+      await createDraft();
+
+      expect(global.fetch.mock.calls[0][0]).toBe(projectStudiesUrl);
+      expect(getDraftRequestBody()).toMatchObject({
+        project: "project-123",
+        filters: [
+          {
+            filter_id: "approval_rate",
+            selected_range: { lower: 95, upper: 100 },
+          },
+          {
+            filter_id: "previous_studies_allowlist",
+            selected_values: ["previous-study-id"],
+          },
+        ],
+      });
+    });
+
+    it("blocks a draft when the study is missing, then applies the filter on retry", async () => {
+      respondWithStudies([]);
+      await expect(createDraft()).rejects.toThrow(
+        /_prolific3ParticipantInPreviousStudyInclude.*ColorRsvp17.*_prolific1ProjectID/,
+      );
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+
+      respondWithStudies([earlierStudy]);
+      await createDraft();
+      expect(getDraftRequestBody().filters).toContainEqual({
+        filter_id: "previous_studies_allowlist",
+        selected_values: [earlierStudy.id],
+      });
+    });
+
+    it("blocks a draft if only some of the named studies can be resolved", async () => {
+      mockUser.currentExperiment[includeParameter] = "ColorRsvp17, Missing";
+      respondWithStudies([earlierStudy]);
+      await expect(createDraft()).rejects.toThrow(/previous study "Missing"/);
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("blocks a draft when more than one study shares the internal name", async () => {
+      respondWithStudies([earlierStudy, { ...earlierStudy, id: "duplicate" }]);
+      await expect(createDraft()).rejects.toThrow(
+        /multiple studies.*ColorRsvp17/,
+      );
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([403, 404, 429])(
+      "reports project lookup HTTP %s without creating a draft",
+      async (status) => {
+        global.fetch.mockResolvedValueOnce({
+          ok: false,
+          status,
+          json: async () => ({ error: "Project lookup failed" }),
+        });
+        await expect(createDraft()).rejects.toThrow(
+          new RegExp(`could not list the studies.*HTTP ${status}`),
+        );
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it("requires a project ID to look up a previous study", async () => {
+      delete mockUser.currentExperiment.prolificWorkspaceProjectId;
+      await expect(createDraft()).rejects.toThrow(
+        /enter.*_prolific1ProjectID/i,
+      );
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it("explains that a saved screener set cannot be combined with the direct filter", async () => {
+      mockUser.currentExperiment._prolific2ScreenerSet = "My screeners";
+      await expect(createDraft()).rejects.toThrow(
+        /_prolific3ParticipantInPreviousStudyInclude.*_prolific2ScreenerSet/,
+      );
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("required Prolific settings", () => {
+    const createDraft = () =>
+      prolificCreateDraft(
+        mockUser,
+        mockInternalName,
+        mockCompletionCode,
+        mockIncompatibleCode,
+        mockAbortedCode,
+        mockToken,
+      );
+    const reply = (results, status = 200) =>
+      global.fetch.mockResolvedValueOnce({
+        ok: status < 400,
+        status,
+        json: async () => ({ results }),
+      });
+    const expectNoDraft = () =>
+      expect(
+        global.fetch.mock.calls.some(
+          ([, options]) => options?.method === "POST",
+        ),
+      ).toBe(false);
+
+    it.each([
+      "_prolific3ParticipantInPreviousStudyExclude",
+      "_prolific3AllowCompletedExperiment",
+    ])("rejects partial study resolution for %s", async (parameter) => {
+      Object.assign(mockUser.currentExperiment, {
+        prolificWorkspaceProjectId: "project-123",
+        [parameter]: "Known, Missing",
+      });
+      reply([{ id: "known", internal_name: "Known" }]);
+      await expect(createDraft()).rejects.toThrow(
+        new RegExp(parameter + ".*Missing"),
+      );
+      expectNoDraft();
+    });
+
+    it.each([503, 200])(
+      "blocks the completed-study allowlist on failed or empty submissions (HTTP %s)",
+      async (status) => {
+        Object.assign(mockUser.currentExperiment, {
+          prolificWorkspaceProjectId: "project-123",
+          _prolific3AllowCompletedExperiment: "Known",
+          _prolific3CustomAllowList: "manual-id",
+        });
+        reply([{ id: "known", internal_name: "Known" }]);
+        reply([], status);
+        await expect(createDraft()).rejects.toThrow(
+          /_prolific3AllowCompletedExperiment/,
+        );
+        expectNoDraft();
+      },
+    );
+
+    it("includes all resolved exclusions and combines approved participants with the explicit allowlist", async () => {
+      Object.assign(mockUser.currentExperiment, {
+        prolificWorkspaceProjectId: "project-123",
+        _prolific3ParticipantInPreviousStudyExclude: "Exclude A, Exclude B",
+        _prolific3AllowCompletedExperiment: "Known",
+        _prolific3CustomAllowList: "manual-id",
+      });
+      reply([
+        { id: "exclude-a", internal_name: "Exclude A" },
+        { id: "exclude-b", internal_name: "Exclude B" },
+        { id: "known", internal_name: "Known" },
+      ]);
+      reply([
+        { status: "APPROVED", participant_id: "approved-id" },
+        { status: "RETURNED", participant_id: "returned-id" },
+      ]);
+      await createDraft();
+      expect(getDraftRequestBody().filters).toEqual([
+        {
+          filter_id: "previous_studies_blocklist",
+          selected_values: ["exclude-a", "exclude-b"],
+        },
+        {
+          filter_id: "custom_allowlist",
+          selected_values: ["manual-id", "approved-id"],
+        },
+      ]);
+    });
+
+    it("uses the resolved screener set ID", async () => {
+      mockUser.currentExperiment._prolific2ScreenerSet = "Saved screeners";
+      reply([{ id: "set-1", name: "Saved screeners" }]);
+      await createDraft();
+      expect(getDraftRequestBody()).toMatchObject({
+        filter_set_id: "set-1",
+        filters: [],
+      });
+    });
+
+    it.each([
+      "_prolific2ScreenerSet",
+      "_prolific2CompletionPathAddToGroup",
+      "_prolific2AbortedAddToGroup",
+    ])(
+      "blocks draft creation when %s has no matching name",
+      async (parameter) => {
+        mockUser.currentExperiment[parameter] = "Missing";
+        reply([]);
+        await expect(createDraft()).rejects.toThrow(
+          new RegExp(parameter + ".*Missing"),
+        );
+        expectNoDraft();
+      },
+    );
+  });
 
   describe("study creation errors", () => {
     const createDraft = () =>
@@ -204,6 +481,14 @@ describe("Prolific Integration - New Parameters", () => {
     it("does not mislabel authentication errors as blocklist errors", async () => {
       respond(401, { error: { status: 401, detail: "Invalid token." } });
       await expect(createDraft()).rejects.toThrow("Invalid token.");
+    });
+
+    it("reports an uncertain draft outcome after a proxy server error", async () => {
+      respond(500, { error: "The operation was aborted." });
+      await expect(createDraft()).rejects.toThrow(
+        "EasyEyes could not confirm whether Prolific created the draft (HTTP 500). Check your Prolific project before retrying.",
+      );
+      expect(global.fetch).toHaveBeenCalledTimes(1);
     });
 
     it("rejects a server error even if its body looks like a draft", async () => {
@@ -886,6 +1171,134 @@ describe("Prolific Integration - New Parameters", () => {
         return_reason: "Incompatible device",
       });
     });
+  });
+
+  describe("_prolific3IncompatibilityReturn", () => {
+    const createDraft = () =>
+      prolificCreateDraft(
+        mockUser,
+        mockInternalName,
+        mockCompletionCode,
+        mockIncompatibleCode,
+        mockAbortedCode,
+        mockToken,
+      );
+    const incompatibleEntry = () =>
+      getDraftRequestBody().completion_codes.find(
+        (entry) => entry.code === mockIncompatibleCode,
+      );
+
+    it.each([undefined, "", "customPath"])(
+      "uses the Device incompatible return path for %p",
+      async (mode) => {
+        mockUser.currentExperiment._prolific3IncompatibilityReturn = mode;
+        mockUser.currentExperiment._prolific3IncompatibilityPayment = "0.25";
+        await createDraft();
+        expect(incompatibleEntry()).toEqual({
+          code: mockIncompatibleCode,
+          code_type: COMPLETION_CODE_TYPE.INCOMPATIBLE_DEVICE,
+          actions: [
+            {
+              action: COMPLETION_CODE_ACTION.REQUEST_RETURN,
+              return_reason: "Incompatible device",
+            },
+          ],
+        });
+      },
+    );
+
+    it("screens out with the glossary defaults of $0.50 and one slot per participant", async () => {
+      mockUser.currentExperiment._prolific3IncompatibilityReturn = "screenOut";
+      await createDraft();
+      expect(incompatibleEntry()).toEqual({
+        code: mockIncompatibleCode,
+        code_type: COMPLETION_CODE_TYPE.SCREENED_OUT,
+        actions: [
+          {
+            action: COMPLETION_CODE_ACTION.FIXED_SCREEN_OUT_PAYMENT,
+            fixed_screen_out_reward: 50,
+            slots: 10,
+          },
+        ],
+      });
+    });
+
+    it.each([
+      ["1.1", 11],
+      ["0.01", 1],
+      ["2.55", 26],
+    ])(
+      "rounds _prolific3IncompatibilityMaxProportion %s of 10 participants up to %i slots",
+      async (proportion, slots) => {
+        Object.assign(mockUser.currentExperiment, {
+          _prolific3IncompatibilityReturn: "screenOut",
+          _prolific3IncompatibilityPayment: "0.3",
+          _prolific3IncompatibilityMaxProportion: proportion,
+        });
+        await createDraft();
+        expect(incompatibleEntry().actions[0]).toMatchObject({
+          fixed_screen_out_reward: 30,
+          slots,
+        });
+      },
+    );
+
+    it.each([
+      [
+        { _prolific3IncompatibilityReturn: "screenout" },
+        /_prolific3IncompatibilityReturn must be customPath or screenOut/,
+      ],
+      [
+        { _prolific3IncompatibilityPayment: "free" },
+        /_prolific3IncompatibilityPayment must be a positive amount/,
+      ],
+      [
+        { _prolific3IncompatibilityPayment: "10" },
+        /_prolific3IncompatibilityPayment \(10\.00 USD\) must be less than the study payment \(10\.00 USD\)/,
+      ],
+      [
+        { _prolific3IncompatibilityMaxProportion: "0" },
+        /_prolific3IncompatibilityMaxProportion must be a positive number/,
+      ],
+    ])(
+      "blocks draft creation for invalid settings %j",
+      async (settings, message) => {
+        Object.assign(
+          mockUser.currentExperiment,
+          { _prolific3IncompatibilityReturn: "screenOut" },
+          settings,
+        );
+        await expect(createDraft()).rejects.toThrow(message);
+        expect(global.fetch).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      [
+        "Fixed screen out payment is not available for this workspace.",
+        /rejected _prolific3IncompatibilityReturn.*\n[\s\S]*set _prolific3IncompatibilityReturn to customPath/,
+      ],
+      [
+        "fixed_screen_out_reward: Must be at least 14.",
+        /rejected _prolific3IncompatibilityPayment/,
+      ],
+      [
+        "slots: Must be at least 1.",
+        /rejected _prolific3IncompatibilityMaxProportion/,
+      ],
+    ])(
+      "names the spreadsheet parameter when Prolific says %j",
+      async (detail, message) => {
+        mockUser.currentExperiment._prolific3IncompatibilityReturn =
+          "screenOut";
+        global.fetch.mockResolvedValue({
+          ok: false,
+          status: 400,
+          json: async () => ({ error: { status: 400, detail } }),
+        });
+        await expect(createDraft()).rejects.toThrow(message);
+      },
+    );
   });
 
   describe("glossaryData fallback defaults", () => {

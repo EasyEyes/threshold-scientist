@@ -59,89 +59,161 @@ export const getProlificAccount = async (token) => {
   if (response) return response;
 };
 
-const fetchProlificParticipantGroups = async (token) => {
-  try {
-    return await getProlificParticipantGroups(token);
-  } catch (error) {
-    captureError(error, "Prolific Fetch Participant Groups", {
-      endpoint: `participant-groups/`,
-    });
-    return [];
+const fetchProlificResults = async (token, url) => {
+  const response = await fetch(url, {
+    method: "GET",
+    headers: {
+      "Content-Type": "application/json",
+      authorization: `Token ${token}`,
+    },
+  });
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
   }
+
+  const data = await response.json();
+  if (!Array.isArray(data?.results)) {
+    throw new Error("Unexpected Prolific list response");
+  }
+  return data.results;
 };
 
-const findParticipantGroupId = (participantGroups, groupName) => {
-  if (!groupName || groupName === "") return null;
+const previousStudyIncludeParameter =
+  "_prolific3ParticipantInPreviousStudyInclude";
 
-  const group = participantGroups.find(
-    (g) => g.name?.trim().toLowerCase() === groupName.toLowerCase(),
-  );
+const previousStudyExcludeParameter =
+  "_prolific3ParticipantInPreviousStudyExclude";
+const completedExperimentParameter = "_prolific3AllowCompletedExperiment";
+const screenerSetParameter = "_prolific2ScreenerSet";
+const completionGroupParameter = "_prolific2CompletionPathAddToGroup";
+const abortedGroupParameter = "_prolific2AbortedAddToGroup";
+const incompatibilityReturnParameter = "_prolific3IncompatibilityReturn";
+const incompatibilityPaymentParameter = "_prolific3IncompatibilityPayment";
+const incompatibilityMaxProportionParameter =
+  "_prolific3IncompatibilityMaxProportion";
 
-  return group?.id || null;
+// Studies compiled before these parameters existed keep the custom path.
+const incompatibleCompletionCodeSettings = (prolificConfig, reward, places) => {
+  const mode =
+    String(prolificConfig[incompatibilityReturnParameter] ?? "").trim() ||
+    "customPath";
+  if (mode === "customPath") {
+    return {
+      code_type: COMPLETION_CODE_TYPE.INCOMPATIBLE_DEVICE,
+      actions: [
+        {
+          action: COMPLETION_CODE_ACTION.REQUEST_RETURN,
+          return_reason: "Incompatible device",
+        },
+      ],
+    };
+  }
+  if (mode !== "screenOut") {
+    throw new Error(
+      `${incompatibilityReturnParameter} must be customPath or screenOut, not "${mode}".`,
+    );
+  }
+
+  const paymentValue = String(
+    prolificConfig[incompatibilityPaymentParameter] ?? "",
+  ).trim();
+  const payment = paymentValue === "" ? 0.5 : Number(paymentValue);
+  const screenOutReward = Math.round(payment * 100);
+  if (!Number.isFinite(payment) || screenOutReward <= 0) {
+    throw new Error(
+      `${incompatibilityPaymentParameter} must be a positive amount in USD, not "${paymentValue}".`,
+    );
+  }
+  if (screenOutReward >= reward) {
+    throw new Error(
+      `${incompatibilityPaymentParameter} (${(screenOutReward / 100).toFixed(
+        2,
+      )} USD) must be less than the study payment (${(reward / 100).toFixed(
+        2,
+      )} USD) set by _online2Pay and _online2PayPerHour. Prolific requires the screen-out payment to be smaller.`,
+    );
+  }
+
+  const proportionValue = String(
+    prolificConfig[incompatibilityMaxProportionParameter] ?? "",
+  ).trim();
+  const proportion = proportionValue === "" ? 1 : Number(proportionValue);
+  if (!Number.isFinite(proportion) || proportion <= 0) {
+    throw new Error(
+      `${incompatibilityMaxProportionParameter} must be a positive number, not "${proportionValue}".`,
+    );
+  }
+  // toPrecision drops float noise, e.g. 1.1 * 10 = 11.000000000000002.
+  const slots = Math.ceil(Number((proportion * places).toPrecision(12)));
+
+  return {
+    code_type: COMPLETION_CODE_TYPE.SCREENED_OUT,
+    actions: [
+      {
+        action: COMPLETION_CODE_ACTION.FIXED_SCREEN_OUT_PAYMENT,
+        fixed_screen_out_reward: screenOutReward,
+        slots,
+      },
+    ],
+  };
 };
 
-const fetchProlificFilterSets = async (token) => {
-  const url = `/.netlify/functions/prolific/filter-sets/`;
-
-  const response = await fetch(url, {
-    method: "GET",
-    headers: {
-      "Content-Type": "application/json",
-      authorization: `Token ${token}`,
-    },
-  })
-    .then((response) => response.json())
-    .catch((error) => {
-      captureError(error, "Prolific Fetch Filter Sets", {
-        endpoint: `filter-sets/`,
-      });
-      return { results: [] };
-    });
-
-  return response?.results || [];
-};
-
-const findFilterSetId = (filterSets, name) => {
-  if (!name || name === "") return null;
-  const target = name.trim().toLowerCase();
-  const set = filterSets.find((fs) => fs.name?.trim().toLowerCase() === target);
-  return set?.id || null;
-};
-
-const fetchProjectStudies = async (token, projectId) => {
-  if (!token || !projectId) return [];
-
-  const url = `/.netlify/functions/prolific/projects/${projectId}/studies/`;
-  const response = await fetch(url, {
-    method: "GET",
-    headers: {
-      "Content-Type": "application/json",
-      authorization: `Token ${token}`,
-    },
-  })
-    .then((response) => response.json())
-    .catch((error) => {
-      captureError(error, "Prolific Fetch Project Studies", {
-        endpoint: `projects/${projectId}/studies`,
-      });
-      return { results: [] };
-    });
-
-  return response?.results || [];
-};
-
-const findStudyIdsByNames = (projectStudies, names) => {
-  if (!names || !projectStudies.length) return [];
-  return names
-    .map((name) => {
-      const study = projectStudies.find(
-        (s) =>
-          s.name?.trim().toLowerCase() === name.trim().toLowerCase() ||
-          s.internal_name?.trim().toLowerCase() === name.trim().toLowerCase(),
-      );
-      return study?.id;
-    })
+const resolveStudyIds = (projectStudies, value, parameter) => {
+  const names = value
+    .split(",")
+    .map((name) => name.trim())
     .filter(Boolean);
+  if (!names.length) {
+    throw new Error(`Enter a previous Prolific study name in ${parameter}.`);
+  }
+  const ids = names.map((name) => {
+    const target = name.toLowerCase();
+    const internalMatches = projectStudies.filter(
+      (study) =>
+        study.id && study.internal_name?.trim().toLowerCase() === target,
+    );
+    const matches = internalMatches.length
+      ? internalMatches
+      : projectStudies.filter(
+          (study) => study.id && study.name?.trim().toLowerCase() === target,
+        );
+    if (!matches.length) {
+      throw new Error(
+        `${parameter} could not find the previous study "${name}". Check its Prolific internal name and confirm it is in the project specified by _prolific1ProjectID.`,
+      );
+    }
+    if (matches.length > 1) {
+      throw new Error(
+        `${parameter} matched multiple studies named "${name}". Give the study you want a unique internal name in Prolific and use that name in your spreadsheet.`,
+      );
+    }
+    return matches[0].id;
+  });
+  return [...new Set(ids)];
+};
+
+const requireNamedId = (items, name, parameter, kind) => {
+  if (!name) return null;
+  const matches = items.filter(
+    (item) => item.id && item.name?.trim().toLowerCase() === name.toLowerCase(),
+  );
+  if (matches.length !== 1) {
+    const problem = matches.length ? "matched multiple" : "could not find the";
+    throw new Error(
+      `${parameter} ${problem} Prolific ${kind} "${name}". Check the name in Prolific.`,
+    );
+  }
+  return matches[0].id;
+};
+
+const loadProlificLookup = async (parameter, description, lookup) => {
+  try {
+    return await lookup();
+  } catch (error) {
+    throw new Error(
+      `${parameter} could not ${description} (${error.message}). Check your Prolific account's access, then retry.`,
+    );
+  }
 };
 
 const getSelectedValues = (field, mapping) => {
@@ -157,7 +229,8 @@ const buildFilters = (
   whiteListParticipants,
   user,
   blockListParticipants,
-  projectStudies,
+  excludedStudyIds,
+  includedStudyIds,
 ) => {
   const filters = [];
   const exp = user.currentExperiment;
@@ -273,32 +346,17 @@ const buildFilters = (
     }
   }
 
-  // Previous study exclude/include (resolve study names to IDs)
-  if (exp._prolific3ParticipantInPreviousStudyExclude) {
-    const names = exp._prolific3ParticipantInPreviousStudyExclude
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const studyIds = findStudyIdsByNames(projectStudies, names);
-    if (studyIds.length > 0) {
-      filters.push({
-        filter_id: "previous_studies_blocklist",
-        selected_values: studyIds,
-      });
-    }
+  if (excludedStudyIds.length > 0) {
+    filters.push({
+      filter_id: "previous_studies_blocklist",
+      selected_values: excludedStudyIds,
+    });
   }
-  if (exp._prolific3ParticipantInPreviousStudyInclude) {
-    const names = exp._prolific3ParticipantInPreviousStudyInclude
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const studyIds = findStudyIdsByNames(projectStudies, names);
-    if (studyIds.length > 0) {
-      filters.push({
-        filter_id: "previous_studies_allowlist",
-        selected_values: studyIds,
-      });
-    }
+  if (includedStudyIds.length > 0) {
+    filters.push({
+      filter_id: "previous_studies_allowlist",
+      selected_values: includedStudyIds,
+    });
   }
 
   if (whiteListParticipants.length > 0) {
@@ -366,6 +424,16 @@ export const prolificCreateDraft = async (
   const reward = parseInt(
     parseFloat((pay + payPerHour * hours).toFixed(2) * 100),
   );
+  const totalAvailablePlaces = isNaN(
+    parseInt(prolificConfig._participantsHowMany),
+  )
+    ? 1
+    : parseInt(prolificConfig._participantsHowMany);
+  const incompatibleCodeSettings = incompatibleCompletionCodeSettings(
+    prolificConfig,
+    reward,
+    totalAvailablePlaces,
+  );
   const completionPathMapping = {
     manuallyReview: COMPLETION_CODE_ACTION.MANUALLY_REVIEW,
     approveAndPay: COMPLETION_CODE_ACTION.AUTOMATICALLY_APPROVE,
@@ -394,80 +462,150 @@ export const prolificCreateDraft = async (
     ? [...new Set(blockList.split(",").map((item) => item.trim()))]
     : [];
 
-  // Fetch project studies if needed for name-to-ID resolution or AllowCompletedExperiment
-  const needsProjectStudies =
-    prolificConfig._prolific3ParticipantInPreviousStudyExclude ||
-    prolificConfig._prolific3ParticipantInPreviousStudyInclude ||
-    prolificConfig._prolific3AllowCompletedExperiment;
-  const projectStudies = needsProjectStudies
-    ? await fetchProjectStudies(
-        token,
-        prolificConfig.prolificWorkspaceProjectId,
-      )
-    : [];
-
-  // _prolific3AllowCompletedExperiment: add participants from completed studies to the allowlist
-  if (prolificConfig._prolific3AllowCompletedExperiment) {
-    const allowAfterHours =
-      parseFloat(prolificConfig._prolific3AllowAfterHours) || 0;
-    const completedStudyNames =
-      prolificConfig._prolific3AllowCompletedExperiment
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-    const completedStudyIds = findStudyIdsByNames(
-      projectStudies,
-      completedStudyNames,
+  const previousStudySettings = [
+    previousStudyIncludeParameter,
+    previousStudyExcludeParameter,
+    completedExperimentParameter,
+  ].map((parameter) => ({
+    parameter,
+    value: prolificConfig[parameter]?.trim(),
+  }));
+  const configuredStudySettings = previousStudySettings.filter(
+    ({ value }) => value,
+  );
+  const studyParameters = configuredStudySettings
+    .map(({ parameter }) => parameter)
+    .join(", ");
+  const screenerSetName = prolificConfig[screenerSetParameter]?.trim();
+  const projectId = prolificConfig.prolificWorkspaceProjectId;
+  const metadataQuery = projectId
+    ? `?project_id=${encodeURIComponent(projectId)}`
+    : "";
+  if (studyParameters && screenerSetName) {
+    throw new Error(
+      `${studyParameters} cannot be used together with ${screenerSetParameter}. Clear ${screenerSetParameter} to use the previous-study settings in your spreadsheet.`,
     );
-    const cutoffMs = allowAfterHours * 60 * 60 * 1000;
-    const now = Date.now();
+  }
+  if (studyParameters && !projectId) {
+    throw new Error(
+      `Enter the Prolific project ID in _prolific1ProjectID to use ${studyParameters}.`,
+    );
+  }
 
+  const participantGroupName = prolificConfig[completionGroupParameter]?.trim();
+  const abortedParticipantGroupName =
+    prolificConfig[abortedGroupParameter]?.trim();
+  const groupParameters = [
+    participantGroupName && completionGroupParameter,
+    abortedParticipantGroupName && abortedGroupParameter,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  const [projectStudies, filterSets, participantGroups] = await Promise.all([
+    studyParameters
+      ? loadProlificLookup(
+          studyParameters,
+          "list the studies in the selected Prolific project",
+          () =>
+            fetchProlificResults(
+              token,
+              `/.netlify/functions/prolific/projects/${projectId}/studies/`,
+            ),
+        )
+      : [],
+    screenerSetName
+      ? loadProlificLookup(
+          screenerSetParameter,
+          "list Prolific screener sets",
+          () =>
+            fetchProlificResults(
+              token,
+              `/.netlify/functions/prolific/filter-sets/${metadataQuery}`,
+            ),
+        )
+      : [],
+    groupParameters
+      ? loadProlificLookup(
+          groupParameters,
+          "list Prolific participant groups",
+          () =>
+            projectId
+              ? fetchProlificResults(
+                  token,
+                  `/.netlify/functions/prolific/participant-groups/${metadataQuery}`,
+                )
+              : getProlificParticipantGroups(token),
+        )
+      : [],
+  ]);
+
+  const studyIds = Object.fromEntries(
+    configuredStudySettings.map(({ parameter, value }) => [
+      parameter,
+      resolveStudyIds(projectStudies, value, parameter),
+    ]),
+  );
+  const completedStudyIds = studyIds[completedExperimentParameter] ?? [];
+  if (completedStudyIds.length) {
+    const cutoffMs =
+      (parseFloat(prolificConfig._prolific3AllowAfterHours) || 0) *
+      60 *
+      60 *
+      1000;
+    const now = Date.now();
+    const eligibleParticipants = new Set();
     for (const studyId of completedStudyIds) {
-      const submissions = await fetchProlificStudySubmissions(token, studyId);
-      if (submissions?.results) {
-        submissions.results.forEach((s) => {
-          if (s.status === prolificStudySubmissionStatus.APPROVED) {
-            const completedAt = s.completed_at
-              ? new Date(s.completed_at).getTime()
-              : 0;
-            if (cutoffMs === 0 || now - completedAt >= cutoffMs) {
-              if (!whiteListParticipants.includes(s.participant_id)) {
-                whiteListParticipants.push(s.participant_id);
-              }
-            }
-          }
-        });
+      const submissions = await loadProlificLookup(
+        completedExperimentParameter,
+        `list submissions for Prolific study "${studyId}"`,
+        () =>
+          fetchProlificResults(
+            token,
+            `/.netlify/functions/prolific/studies/${studyId}/submissions/`,
+          ),
+      );
+      for (const submission of submissions) {
+        if (submission.status !== prolificStudySubmissionStatus.APPROVED)
+          continue;
+        const completedAt = Date.parse(submission.completed_at);
+        if (
+          !submission.participant_id ||
+          (cutoffMs && !Number.isFinite(completedAt))
+        ) {
+          throw new Error(
+            `${completedExperimentParameter} received incomplete approved submission data for Prolific study "${studyId}".`,
+          );
+        }
+        if (!cutoffMs || now - completedAt >= cutoffMs) {
+          eligibleParticipants.add(submission.participant_id);
+        }
+      }
+    }
+    if (!eligibleParticipants.size) {
+      throw new Error(
+        `${completedExperimentParameter} found no approved participants who meet _prolific3AllowAfterHours in the specified studies.`,
+      );
+    }
+    for (const participantId of eligibleParticipants) {
+      if (!whiteListParticipants.includes(participantId)) {
+        whiteListParticipants.push(participantId);
       }
     }
   }
 
-  // _prolific2ScreenerSet: resolve screener set name -> filter_set_id.
-  // When set, Prolific ignores the filters array, so we skip building it.
-  const screenerSetName = prolificConfig._prolific2ScreenerSet?.trim();
-  const participantGroupName =
-    prolificConfig._prolific2CompletionPathAddToGroup?.trim();
-  const abortedParticipantGroupName =
-    prolificConfig._prolific2AbortedAddToGroup?.trim();
-  const needsParticipantGroups =
-    !!participantGroupName || !!abortedParticipantGroupName;
-
-  // Fetch filter sets and participant groups in parallel, and only when
-  // the corresponding experiment fields are set — keeps click-to-open
-  // under the browser's ~1s user-activation window for the popup.
-  const [filterSets, participantGroups] = await Promise.all([
-    screenerSetName ? fetchProlificFilterSets(token) : Promise.resolve([]),
-    needsParticipantGroups
-      ? fetchProlificParticipantGroups(token)
-      : Promise.resolve([]),
-  ]);
-
-  const filterSetId = findFilterSetId(filterSets, screenerSetName);
-
-  const participantGroupId = findParticipantGroupId(
+  const filterSetId = requireNamedId(
+    filterSets,
+    screenerSetName,
+    screenerSetParameter,
+    "screener set",
+  );
+  const participantGroupId = requireNamedId(
     participantGroups,
     participantGroupName,
+    completionGroupParameter,
+    "participant group",
   );
-
   const completedActions = [
     {
       action: completionCodeAction,
@@ -481,9 +619,11 @@ export const prolificCreateDraft = async (
     });
   }
 
-  const abortedParticipantGroupId = findParticipantGroupId(
+  const abortedParticipantGroupId = requireNamedId(
     participantGroups,
     abortedParticipantGroupName,
+    abortedGroupParameter,
+    "participant group",
   );
 
   const abortedActions = [
@@ -530,13 +670,7 @@ export const prolificCreateDraft = async (
       },
       {
         code: incompatibleCompletionCode,
-        code_type: COMPLETION_CODE_TYPE.INCOMPATIBLE_DEVICE,
-        actions: [
-          {
-            action: COMPLETION_CODE_ACTION.REQUEST_RETURN,
-            return_reason: "Incompatible device",
-          },
-        ],
+        ...incompatibleCodeSettings,
       },
       {
         code: abortedCompletionCode,
@@ -544,9 +678,7 @@ export const prolificCreateDraft = async (
         actions: abortedActions,
       },
     ],
-    total_available_places: isNaN(parseInt(prolificConfig._participantsHowMany))
-      ? 1
-      : parseInt(prolificConfig._participantsHowMany),
+    total_available_places: totalAvailablePlaces,
     estimated_completion_time: isNaN(
       parseInt(prolificConfig._participantDurationMinutes),
     )
@@ -569,7 +701,8 @@ export const prolificCreateDraft = async (
           whiteListParticipants,
           { currentExperiment: prolificConfig },
           blockListParticipants,
-          projectStudies,
+          studyIds[previousStudyExcludeParameter] ?? [],
+          studyIds[previousStudyIncludeParameter] ?? [],
         ),
     ...(filterSetId ? { filter_set_id: filterSetId } : {}),
     project: prolificConfig.prolificWorkspaceProjectId ?? undefined,
@@ -623,6 +756,12 @@ export const prolificCreateDraft = async (
     );
   }
 
+  if (response.status >= 500 && response.status <= 599) {
+    throw new Error(
+      `EasyEyes could not confirm whether Prolific created the draft (HTTP ${response.status}). Check your Prolific project before retrying.`,
+    );
+  }
+
   // Also recognize errors wrapped in HTTP 200 by older deployed proxies.
   if (
     response.ok === false ||
@@ -673,54 +812,32 @@ const fetchProlificStudy = async (token, prolificStudyId) => {
     : "";
 };
 
-const fetchProlificStudySubmissions = async (token, prolificStudyId) => {
-  // const prolificFetchStudiesUrl = `https://api.prolific.com/api/v1/studies/${prolificStudyId}/submissions/`;
-  const prolificFetchStudiesUrl = `/.netlify/functions/prolific/studies/${prolificStudyId}/submissions/`;
-
-  return token
-    ? await fetch(prolificFetchStudiesUrl, {
-        method: "GET",
-        headers: {
-          "Content-Type": "application/json",
-          authorization: `Token ${token}`,
-        },
-      })
-        .then((response) => {
-          return response.json();
-        })
-        .catch((error) => {
-          captureError(error, "Prolific Fetch Submissions", {
-            endpoint: `studies/${prolificStudyId}/submissions`,
-          });
-          return "";
-        })
-    : "";
-};
-
 export const getProlificStudySubmissions = async (token, prolificStudyId) => {
+  if (!token || !prolificStudyId) return "";
   const study = await fetchProlificStudy(token, prolificStudyId);
-  const submissions = await fetchProlificStudySubmissions(
-    token,
-    prolificStudyId,
-  );
-  if (!study || !("status" in study)) {
-    return "";
-  }
-  let numberOfSubmissions = 0;
-  if (submissions?.results.length > 0) {
-    const submissionResults = submissions.results;
-    const res = submissionResults.filter(
-      (submissionResult) =>
-        submissionResult.status === prolificStudySubmissionStatus.ACTIVE ||
-        submissionResult.status ===
-          prolificStudySubmissionStatus["AWAITING REVIEW"] ||
-        submissionResult.status === prolificStudySubmissionStatus.APPROVED,
+  if (typeof study?.status !== "string") return "";
+
+  const status =
+    study.status.charAt(0).toUpperCase() + study.status.slice(1).toLowerCase();
+  try {
+    const submissions = await fetchProlificResults(
+      token,
+      `/.netlify/functions/prolific/studies/${prolificStudyId}/submissions/`,
     );
-    numberOfSubmissions = res.length;
+    const numberOfSubmissions = submissions.filter(
+      (submission) =>
+        submission.status === prolificStudySubmissionStatus.ACTIVE ||
+        submission.status ===
+          prolificStudySubmissionStatus["AWAITING REVIEW"] ||
+        submission.status === prolificStudySubmissionStatus.APPROVED,
+    ).length;
+    return `${status}. ${numberOfSubmissions}/${study.total_available_places} in progress`;
+  } catch (error) {
+    captureError(error, "Prolific Fetch Submissions", {
+      endpoint: `studies/${prolificStudyId}/submissions`,
+    });
+    return `${status}. Submission progress unavailable`;
   }
-  return `${
-    study.status.charAt(0).toUpperCase() + study.status.slice(1).toLowerCase()
-  }. ${numberOfSubmissions}/${study.total_available_places} in progress`;
 };
 
 export const downloadDemographicData = async (
