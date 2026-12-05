@@ -33,10 +33,16 @@ import AlertCard from "./components/AlertCard";
 import { captureError } from "./sentry";
 import { isEmptyRepository } from "./repositoryState";
 import { deriveStudyActions } from "./studyActions";
+import { ProlificAccessAction } from "./components/ProlificAccessAction";
 import { prolificStudyCreationError } from "./components/prolificErrors";
 
 import "./css/Running.scss";
 import { Dropdown } from "./components/Dropdown";
+
+const prolificStudyUrl = (studyId) =>
+  `https://app.prolific.com/researcher/workspaces/studies/${encodeURIComponent(
+    studyId.trim(),
+  )}`;
 
 // A message as page elements, one per line, with the line that gives an id
 // marked so that it shows in a box. The lines are placed as text, never as
@@ -120,6 +126,11 @@ export default class Running extends Component {
       this.focusDiagnostics();
     const repositoryIsEmpty = isEmptyRepository(this.props.activeExperiment);
     if (this.props.activeExperiment !== prevProps.activeExperiment) {
+      this.setState({
+        prolificStudyState: "idle",
+        preparedProlificStudyId: null,
+        completionCode: undefined,
+      });
       let dataFolderLength = 0;
       let latestDateForDataCollection = false;
       if (!repositoryIsEmpty) {
@@ -129,13 +140,7 @@ export default class Running extends Component {
             this.props.activeExperiment,
           );
       }
-      this.setState({
-        dataFolderLength,
-        latestDateForDataCollection,
-        completionCode: undefined,
-        prolificStudyState: "idle",
-        preparedProlificStudyId: null,
-      });
+      this.setState({ dataFolderLength, latestDateForDataCollection });
     }
 
     const needSetModeToRun =
@@ -365,16 +370,25 @@ export default class Running extends Component {
     window.open(link, "_blank");
   };
 
+  getProlificConfig = () =>
+    this.props.viewingPreviousExperiment
+      ? this.props.previousExperimentViewed.previousProlificConfig
+      : this.props.currentProlificConfig;
+
+  openProlificStudy = (studyId) =>
+    window.open(prolificStudyUrl(studyId), "_blank")?.focus();
+
   createOrOpenProlificStudy = async () => {
     const { user, activeExperiment, functions, prolificToken, projectName } =
       this.props;
     const { completionCode, prolificStudyState, preparedProlificStudyId } =
       this.state;
-    const studyUrl = (studyId) =>
-      `https://app.prolific.com/researcher/workspaces/studies/${studyId}`;
+    const prolificConfig = this.getProlificConfig();
+    const isCurrentStudy = () =>
+      this.props.activeExperiment?.id === activeExperiment?.id;
 
     if (prolificStudyState === "ready" && preparedProlificStudyId) {
-      window.open(studyUrl(preparedProlificStudyId), "_blank")?.focus();
+      this.openProlificStudy(preparedProlificStudyId);
       return;
     }
     if (prolificStudyState === "preparing") return;
@@ -387,9 +401,10 @@ export default class Running extends Component {
       this.setState({ prolificStudyState: "preparing" });
       let studyId = await getProlificStudyId(user, activeExperiment?.id);
       if (!studyId) {
-        const prolificConfig = this.props.viewingPreviousExperiment
-          ? this.props.previousExperimentViewed.previousProlificConfig
-          : this.props.currentProlificConfig;
+        if (!isCurrentStudy()) {
+          studyWindow?.close();
+          return;
+        }
         if (!prolificConfig) {
           throw new Error(
             "Prolific study settings unavailable. This study was compiled before EasyEyes started saving Prolific settings. Compile it again before creating a Prolific study.",
@@ -403,6 +418,10 @@ export default class Running extends Component {
             activeExperiment,
             functions.handleUpdateUser,
           ));
+        if (!isCurrentStudy()) {
+          studyWindow?.close();
+          return;
+        }
         if (!hasCompletionCode)
           this.setState({
             completionCode: {
@@ -433,18 +452,21 @@ export default class Running extends Component {
         await createProlificStudyIdFile(activeExperiment, user, studyId);
       }
 
-      this.setState({
-        prolificStudyState: "ready",
-        preparedProlificStudyId: studyId,
-      });
+      if (isCurrentStudy()) {
+        this.setState({
+          prolificStudyState: "ready",
+          preparedProlificStudyId: studyId,
+        });
+      }
       if (studyWindow) {
-        studyWindow.location.replace(studyUrl(studyId));
+        studyWindow.location.replace(prolificStudyUrl(studyId));
         studyWindow.focus();
       } else {
-        window.open(studyUrl(studyId), "_blank")?.focus();
+        this.openProlificStudy(studyId);
       }
     } catch (err) {
       studyWindow?.close();
+      if (!isCurrentStudy()) return;
       this.setState({
         prolificStudyState: createdStudyId ? "ready" : "idle",
         preparedProlificStudyId: createdStudyId || null,
@@ -499,6 +521,15 @@ export default class Running extends Component {
       isRunning,
       pavloviaIsReady,
     });
+
+    const recruitmentService = viewingPreviousExperiment
+      ? this.props.previousExperimentViewed.previousRecruitmentInformation
+          ?.recruitmentServiceName
+      : user.currentExperiment.participantRecruitmentServiceName;
+    const prolificProjectId =
+      !recruitmentService || recruitmentService === "Prolific"
+        ? this.getProlificConfig()?.prolificWorkspaceProjectId
+        : undefined;
 
     // const offerPilotingOption =
     //   this.props.user.currentExperiment.pavloviaOfferPilotingOptionBool;
@@ -721,7 +752,15 @@ export default class Running extends Component {
                     flexDirection: "row",
                   }}
                 >
-                  <>
+                  <ProlificAccessAction
+                    user={user}
+                    repositoryId={activeExperiment?.id}
+                    projectId={prolificProjectId}
+                    token={prolificToken}
+                    studyState={prolificStudyState}
+                    readStudyId={getProlificStudyId}
+                    openStudy={this.openProlificStudy}
+                  >
                     <button
                       className={`button-green button-large-font${
                         prolificStudyState === "preparing"
@@ -759,7 +798,7 @@ export default class Running extends Component {
                         <>Create Prolific study to run online</>
                       )}
                     </button>
-                  </>
+                  </ProlificAccessAction>
                 </div>
                 <div className="link-set-side-actions">
                   <button
