@@ -300,7 +300,6 @@ test("A2, A6–A8: requests access, retries with its note, and rechecks membersh
             status: "nonmember",
             projectId,
             requesterEmail: "scientist@example.com",
-            ownerEmail: "owner@example.com",
           },
     });
   });
@@ -328,7 +327,7 @@ test("A2, A6–A8: requests access, retries with its note, and rechecks membersh
     name: "Request Prolific project access",
   });
   await expect(dialog).toContainText("_prolific1ProjectID");
-  await expect(dialog).toContainText("owner@example.com");
+  await expect(dialog).toContainText("denis.pelli@easyeyes.app");
   await expect(dialog).toContainText("scientist@example.com");
   await expect(dialog).toHaveScreenshot("request-access.png");
   expect(submits).toBe(0);

@@ -145,8 +145,8 @@ function ProlificAccessDialog({ access, token, close, recheck }) {
       <p className="popup-id-line">_prolific1ProjectID {access.projectId}</p>
       <p>
         Check the ID in your spreadsheet. If it is correct, ask the project
-        owner ({access.ownerEmail}) to add your Prolific account to the project.
-        Your Prolific account is {access.requesterEmail}.
+        owner to add your Prolific account (denis.pelli@easyeyes.app) to the
+        project. Your Prolific account is {access.requesterEmail}.
       </p>
       <p>
         Or you can use this form to request access. Add a note if you’d like,
@@ -252,8 +252,7 @@ export function ProlificAccessAction({
   const canRequest =
     access.status === "nonmember" &&
     access.projectId === projectId &&
-    typeof access.requesterEmail === "string" &&
-    typeof access.ownerEmail === "string";
+    typeof access.requesterEmail === "string";
 
   return (
     <div className="prolific-access-controls">
