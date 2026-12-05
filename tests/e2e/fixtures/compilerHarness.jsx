@@ -44,17 +44,6 @@ const studies = {
     config: studyConfig("Selected study B", "https://run.invalid/study-b"),
     files: {},
   },
-  followUp: {
-    id: "followUp",
-    name: "Follow-up study",
-    runnable: true,
-    previous: true,
-    config: {
-      ...studyConfig("ColorRsvp21", "https://run.invalid/follow-up"),
-      _prolific3ParticipantInPreviousStudyInclude: "ColorRsvp17",
-    },
-    files: {},
-  },
   legacy: {
     id: "legacy",
     name: "Legacy study",
