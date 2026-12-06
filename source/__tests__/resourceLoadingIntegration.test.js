@@ -14,10 +14,7 @@ import {
   settledResourceCatalog,
 } from "../../threshold/preprocess/resourceCatalog";
 import { checkFontPresence } from "../../threshold/preprocess/experimentFileChecks";
-import {
-  clearProlificMetadataCache,
-  getProlificParticipantGroups,
-} from "../../threshold/preprocess/prolificMetadata";
+import { getProlificParticipantGroups } from "../../threshold/preprocess/prolificMetadata";
 
 const jsonResponse = (data, { status = 200, headers = {} } = {}) => ({
   status,
@@ -46,7 +43,6 @@ let originalFetch;
 beforeEach(() => {
   originalFetch = global.fetch;
   clearTokensFromStorage();
-  clearProlificMetadataCache();
   const { clientId, redirectUri } = getAuthConfig();
   saveTokensToStorage({
     accessToken: "integration-token",
@@ -61,7 +57,6 @@ beforeEach(() => {
 afterEach(() => {
   global.fetch = originalFetch;
   clearTokensFromStorage();
-  clearProlificMetadataCache();
 });
 
 describe("resource loading with only the transport faked", () => {
@@ -163,7 +158,7 @@ describe("resource loading with only the transport faked", () => {
     expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 
-  it("uses the real Prolific retry and per-token cache with only fetch faked", async () => {
+  it("uses the real Prolific retry with a fresh group read per attempt", async () => {
     let calls = 0;
     global.fetch = jest.fn(async () => {
       calls++;
@@ -179,7 +174,8 @@ describe("resource loading with only the transport faked", () => {
     const second = await getProlificParticipantGroups("token-a");
 
     expect(first.map((group) => group.name)).toEqual(["Done"]);
-    expect(second).toBe(first);
-    expect(calls).toBe(2);
+    expect(second).toEqual(first);
+    expect(second).not.toBe(first);
+    expect(calls).toBe(3);
   });
 });

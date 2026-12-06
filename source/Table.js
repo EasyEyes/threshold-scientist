@@ -4,6 +4,10 @@ import Swal from "sweetalert2";
 
 import { handleDrop } from "./components/dropzone";
 import ResourceButtons from "./ResourceButtons";
+import {
+  ProlificAccessAction,
+  checkProlificGroupAccess,
+} from "./components/ProlificAccessAction";
 import { preprocessExperimentFile } from "../threshold/preprocess/main";
 import { loadGlossaryRows } from "../threshold/parameters/glossaryLink";
 import AlertCard from "./components/AlertCard";
@@ -77,6 +81,8 @@ import {
 } from "../threshold/preprocess/compileMode";
 import { endCompileTiming } from "../threshold/preprocess/compileTiming";
 
+const noExistingCompileStudy = async () => null;
+
 export default class Table extends Component {
   constructor(props) {
     super(props);
@@ -106,6 +112,12 @@ export default class Table extends Component {
   }
 
   componentDidUpdate(_prevProps, prevState) {
+    if (
+      _prevProps.user !== this.props.user ||
+      _prevProps.prolificToken !== this.props.prolificToken
+    ) {
+      this.compileController?.abort();
+    }
     if (prevState.alerts !== this.state.alerts) {
       this.props.functions.handleSetCompileErrorsVisible?.(
         this.state.alerts.some((err) => err.kind === "error"),
@@ -115,6 +127,7 @@ export default class Table extends Component {
   }
 
   componentWillUnmount() {
+    this.compileController?.abort();
     this.props.functions.handleSetCompileErrorsVisible?.(false);
   }
 
@@ -133,6 +146,9 @@ export default class Table extends Component {
    * placeholder tab served from the browser (see studio/preview.ts).
    */
   compileFiles(files, source, preview = undefined) {
+    this.compileController?.abort();
+    this.compileController = new AbortController();
+    this.setState({ blockedProlificAccess: null });
     beginCompile(source);
     this.pendingPreview = preview ?? null;
     this.currentDropFileNames = files.map((file) => file.name);
@@ -149,7 +165,9 @@ export default class Table extends Component {
       user,
       files,
       functions.handleAddResources,
-      this.handleTable.bind(this),
+      ((attempt) => (file) => {
+        if (!attempt.signal.aborted) return this.handleTable(file, attempt);
+      })(this.compileController),
       functions.handleArchivedExperimentBool,
       functions.handleZipArchive,
     );
@@ -427,7 +445,16 @@ export default class Table extends Component {
     return textContents;
   }
 
-  async handleTable(file) {
+  async handleTable(file, acceptedAttempt) {
+    if (!acceptedAttempt) this.compileController?.abort();
+    const controller = acceptedAttempt ?? new AbortController();
+    this.compileController = controller;
+    const account = this.props.user;
+    const credential = this.props.prolificToken;
+    const isCurrent = () =>
+      !controller.signal.aborted &&
+      this.props.user === account &&
+      this.props.prolificToken === credential;
     // Set by compileFiles for a Studio preview; consumed by this compile only.
     const preview = this.pendingPreview ?? null;
     this.pendingPreview = null;
@@ -552,7 +579,7 @@ export default class Table extends Component {
     let resolvedResources;
 
     this.dropZoneRef.current.classList.add("drop-disabled");
-    await this.reset();
+    await this.reset(false);
     this.dropZoneRef.current.classList.remove("drop-disabled");
 
     this.setState({
@@ -616,6 +643,34 @@ export default class Table extends Component {
         fetchPhraseFileFromResources(this.props.user, name);
     }
 
+    if (!isCurrent()) return;
+    resolvedResources.isProlificContextCurrent = isCurrent;
+    resolvedResources.beforeProlificGroupLookup = async ({
+      projectId,
+      token,
+    }) => {
+      if (!isCurrent())
+        throw new Error("Compilation was replaced. Compile again.");
+      if (!projectId) return;
+      const access = await checkProlificGroupAccess(
+        token,
+        projectId,
+        controller.signal,
+      );
+      if (!isCurrent())
+        throw new Error("Compilation was replaced. Compile again.");
+      if (!["member", "outside", "disabled"].includes(access.status)) {
+        Swal.close();
+        this.setState({ blockedProlificAccess: { projectId, token, account } });
+        throw new Error(
+          access.status === "invalid_token"
+            ? "Update your Prolific API token and compile again."
+            : access.status === "nonmember"
+            ? "Request Prolific project access below, then compile again after joining the workspace."
+            : "Prolific access verification is unavailable. Recheck access and compile again.",
+        );
+      }
+    };
     recordCompilerPhase(operation, "preprocessing-started");
     // Parameter→glossary-row map for error links: fetch in parallel with the
     // compile so it costs no wall-clock time. Failures degrade to
@@ -643,6 +698,7 @@ export default class Table extends Component {
           requestedTargetSoundListList, // : string[]
           requestedPhraseFileName, // : string
         ) => {
+          if (!isCurrent()) return;
           // Rows for parameter links were fetched in parallel with the
           // compile (kicked off before preprocessing), so this is normally
           // already resolved. If a slow retry just started, render after a
@@ -654,6 +710,7 @@ export default class Table extends Component {
               new Promise((resolve) => setTimeout(resolve, 500)),
             ]);
           // scroll to the top of the step block
+          if (!isCurrent()) return;
           this.props.scrollToCurrentStep();
 
           const formList = [];
@@ -763,6 +820,7 @@ export default class Table extends Component {
                 }
                 throw error;
               }
+              if (!isCurrent()) return;
               this.props.functions.handleSetProjectName(resolvedProjectName);
               // The project-list refresh does not depend on the phrases pin;
               // with "overlapMetadataCalls" it runs alongside it. Its result
@@ -806,6 +864,7 @@ export default class Table extends Component {
 
               const updatedProjects = await (projectsPromise ??
                 getAllProjects(user));
+              if (!isCurrent()) return;
               this.props.functions.handleSetProjectList(updatedProjects);
               const newProj = updatedProjects.find((p) => p.name === baseName);
               if (newProj) {
@@ -838,6 +897,7 @@ export default class Table extends Component {
         // this.props.functions.handleSetExperiment
       );
     } catch (error) {
+      if (!isCurrent()) return;
       captureCompilerFailure(error, operation, "preprocessing", {
         resourceTypesPresent: Object.keys(resolvedResources).filter(
           (key) =>
@@ -951,7 +1011,9 @@ export default class Table extends Component {
     this.props.scrollToCurrentStep();
   }
 
-  async reset() {
+  async reset(invalidate = true) {
+    if (invalidate) this.compileController?.abort();
+    this.setState({ blockedProlificAccess: null });
     await this.props.functions.handleReturnToStep("table");
     this.setState({
       tableName: null,
@@ -1079,6 +1141,24 @@ export default class Table extends Component {
           <div className="resource-buttons">{resourceButtons}</div>
         </div>
 
+        {this.state.blockedProlificAccess &&
+          this.state.blockedProlificAccess.account === this.props.user &&
+          this.state.blockedProlificAccess.token ===
+            this.props.prolificToken && (
+            <ProlificAccessAction
+              user={this.props.user}
+              repositoryId="compilation"
+              projectId={this.state.blockedProlificAccess.projectId}
+              token={this.state.blockedProlificAccess.token}
+              studyState="idle"
+              readStudyId={noExistingCompileStudy}
+            >
+              <p>
+                Prolific access is available. Select the spreadsheet again to
+                compile.
+              </p>
+            </ProlificAccessAction>
+          )}
         {this.state.tableName ? (
           <p
             className={`dropzone-around-text emphasize${

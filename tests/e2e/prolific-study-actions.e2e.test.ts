@@ -16,7 +16,13 @@ test.beforeEach(async ({ page }) => {
   page.on("console", (message) => {
     if (
       message.type() === "error" &&
-      !expectedBrowserErrors.some((pattern) => pattern.test(message.text()))
+      !expectedBrowserErrors.some((pattern) => pattern.test(message.text())) &&
+      !(
+        message
+          .location()
+          .url.endsWith("/.netlify/functions/prolific-access-request") &&
+        message.text().includes("503")
+      )
     )
       unexpectedBrowserErrors.push(message.text());
   });
@@ -26,6 +32,9 @@ test.beforeEach(async ({ page }) => {
       contentType: "text/html",
       body: "Prolific fake",
     }),
+  );
+  await page.route("**/.netlify/functions/prolific-access", (route) =>
+    route.fulfill({ json: { status: "member" } }),
   );
   await page.goto("/compiler/");
 });
@@ -87,11 +96,11 @@ test("reopening a study with an ID opens it without creating a draft", async ({
     return route.abort();
   });
   await selectStudy(page, "Study with existing ID");
-  await expectRunnableActions(page);
+  await expect(
+    page.getByRole("button", { name: "Run", exact: true }),
+  ).toBeVisible();
   const popupPromise = page.waitForEvent("popup");
-  await page
-    .getByRole("button", { name: "Create Prolific study to run online" })
-    .click();
+  await page.getByRole("button", { name: "Open Prolific study" }).click();
   const popup = await popupPromise;
   await expect(popup).toHaveURL(/existing-123$/);
   expect(posts).toBe(0);
@@ -132,9 +141,7 @@ test("reopening without an ID uses the selected repository config", async ({
 test("switching studies does not reuse a prepared ID", async ({ page }) => {
   await selectStudy(page, "Study with existing ID");
   const firstPopup = page.waitForEvent("popup");
-  await page
-    .getByRole("button", { name: "Create Prolific study to run online" })
-    .click();
+  await page.getByRole("button", { name: "Open Prolific study" }).click();
   await firstPopup;
   await expect(
     page.getByRole("button", { name: "Open Prolific study" }),
@@ -246,6 +253,9 @@ test("a draft server error tells the scientist to check Prolific before retrying
 test("legacy study reports unavailable settings without mutation", async ({
   page,
 }) => {
+  expectedBrowserErrors.push(
+    /^Prolific study creation Error: Prolific study settings unavailable\./,
+  );
   let posts = 0;
   await page.route("**/.netlify/functions/prolific/studies/", (route) => {
     posts += 1;
@@ -274,4 +284,326 @@ test("unavailable study hides both actions", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: /Prolific study to run online/ }),
   ).toHaveCount(0);
+});
+
+test("A2, A6–A8: requests access, retries with its note, and rechecks membership", async ({
+  page,
+}) => {
+  let member = false;
+  let submits = 0;
+  await page.route("**/.netlify/functions/prolific-access", async (route) => {
+    const { projectId } = route.request().postDataJSON();
+    await route.fulfill({
+      json: member
+        ? { status: "member" }
+        : {
+            status: "nonmember",
+            projectId,
+            requesterEmail: "scientist@example.com",
+            ownerEmail: "owner@example.com",
+          },
+    });
+  });
+  await page.route(
+    "**/.netlify/functions/prolific-access-request",
+    async (route) => {
+      submits += 1;
+      expect(route.request().postDataJSON()).toEqual({
+        projectId: expect.any(String),
+        note: "Please add me.",
+      });
+      await route.fulfill({
+        status: submits === 1 ? 503 : 200,
+        json: { status: submits === 1 ? "unavailable" : "accepted" },
+      });
+    },
+  );
+  await selectStudy(page, "Study without ID");
+  await page
+    .getByRole("button", {
+      name: "Request project access to create Prolific study",
+    })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("_prolific1ProjectID");
+  await expect(dialog).toContainText("owner@example.com");
+  await expect(dialog).toContainText("scientist@example.com");
+  await expect(dialog).toHaveScreenshot("request-access.png");
+  expect(submits).toBe(0);
+  const note = dialog.getByLabel("Optional note");
+  await note.fill("Please add me.");
+  const send = dialog.getByRole("button", { name: "Send request" });
+  await send.click();
+  await expect(dialog).toContainText("Try again");
+  await expect(note).toHaveValue("Please add me.");
+  await send.click();
+  await expect(dialog).toContainText("Request accepted");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  member = true;
+  await page.getByRole("button", { name: "Recheck Prolific access" }).click();
+  await expect(
+    page.getByRole("button", { name: "Create Prolific study to run online" }),
+  ).toBeVisible();
+  expect(submits).toBe(2);
+});
+
+test("A3–A5: pending and unavailable checks preserve Run and ignore a previous study", async ({
+  page,
+}) => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => (release = resolve));
+  let started!: () => void;
+  const requestStarted = new Promise<void>((resolve) => (started = resolve));
+  await expectRunnableActions(page);
+  await page.route("**/.netlify/functions/prolific-access", async (route) => {
+    started();
+    await pending;
+    await route.fulfill({ json: { status: "unavailable" } });
+  });
+  await selectStudy(page, "Study without ID");
+  await requestStarted;
+  await expect(page.getByText("Checking Prolific access…")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Run", exact: true }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "Download results" }),
+  ).toBeEnabled();
+
+  await selectStudy(page, "Study with existing ID");
+  release();
+  await expect(
+    page.getByRole("button", { name: "Open Prolific study" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("EasyEyes couldn’t check Prolific access."),
+  ).toHaveCount(0);
+
+  await selectStudy(page, "Study without ID");
+  await expect(
+    page.getByText("EasyEyes couldn’t check Prolific access."),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Run", exact: true }),
+  ).toBeEnabled();
+  await page.route("**/.netlify/functions/prolific-access", (route) =>
+    route.fulfill({ json: { status: "outside" } }),
+  );
+  await page.getByRole("button", { name: "Recheck Prolific access" }).click();
+  await expectRunnableActions(page);
+});
+
+test("A5: closing a sending dialog ignores a late access response", async ({
+  page,
+}) => {
+  let checks = 0;
+  let submits = 0;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/.netlify/functions/prolific-access", (route) => {
+    checks += 1;
+    return route.fulfill({
+      json: {
+        status: "nonmember",
+        projectId: route.request().postDataJSON().projectId,
+        requesterEmail: "scientist@example.com",
+        ownerEmail: "owner@example.com",
+      },
+    });
+  });
+  await page.route(
+    "**/.netlify/functions/prolific-access-request",
+    async (route) => {
+      submits += 1;
+      expect(route.request().postDataJSON().note).toBe("");
+      await pending;
+      await route.fulfill({ json: { status: "member" } });
+    },
+  );
+  await selectStudy(page, "Study without ID");
+  const requestAccess = page.getByRole("button", {
+    name: "Request project access to create Prolific study",
+  });
+  await requestAccess.click();
+  const dialog = page.getByRole("dialog");
+  const send = dialog.getByRole("button", { name: "Send request" });
+  await send.click();
+  await expect.poll(() => submits).toBe(1);
+  await expect(send).toBeDisabled();
+  const checksBeforeClose = checks;
+  await dialog.getByRole("button", { name: "Close" }).click();
+  release();
+  await expect(dialog).toHaveCount(0);
+  await requestAccess.click();
+  await expect(dialog.getByText("Sending request…")).toHaveCount(0);
+  expect(submits).toBe(1);
+  expect(checks).toBe(checksBeforeClose);
+});
+
+test("A5: switching the Prolific token invalidates an outstanding lookup", async ({
+  page,
+}) => {
+  await expectRunnableActions(page);
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => (release = resolve));
+  let started!: () => void;
+  const previousLookup = new Promise<void>((resolve) => (started = resolve));
+  await page.route("**/.netlify/functions/prolific-access", async (route) => {
+    const token = route.request().headers().authorization;
+    if (token === "Token replacement-token") {
+      await route.fulfill({ json: { status: "member" } });
+      return;
+    }
+    expect(token).toBe("Token e2e-prolific-token");
+    started();
+    await pending;
+    await route.fulfill({
+      json: {
+        status: "nonmember",
+        projectId: route.request().postDataJSON().projectId,
+        requesterEmail: "old-scientist@example.com",
+        ownerEmail: "owner@example.com",
+      },
+    });
+  });
+
+  await selectStudy(page, "Study without ID");
+  await previousLookup;
+  await page.evaluate(() =>
+    window.__EASYEYES_E2E__.setProlificToken("replacement-token"),
+  );
+  await expectRunnableActions(page);
+  release();
+  await expect(
+    page.getByRole("button", {
+      name: "Request project access to create Prolific study",
+    }),
+  ).toHaveCount(0);
+});
+
+test("A7: unconfirmed Mailtrap delivery preserves the note and disables resending", async ({
+  page,
+}) => {
+  await page.route("**/.netlify/functions/prolific-access", (route) =>
+    route.fulfill({
+      json: {
+        status: "nonmember",
+        projectId: route.request().postDataJSON().projectId,
+        requesterEmail: "scientist@example.com",
+        ownerEmail: "owner@example.com",
+      },
+    }),
+  );
+  await page.route("**/.netlify/functions/prolific-access-request", (route) =>
+    route.fulfill({ json: { status: "delivery_unconfirmed" } }),
+  );
+  await selectStudy(page, "Study without ID");
+  await page
+    .getByRole("button", {
+      name: "Request project access to create Prolific study",
+    })
+    .click();
+  const dialog = page.getByRole("dialog");
+  const note = dialog.getByLabel("Optional note");
+  await note.fill("Please add me.");
+  const send = dialog.getByRole("button", { name: "Send request" });
+  await send.click();
+  await expect(dialog).toContainText("Email delivery could not be confirmed.");
+  await expect(note).toHaveValue("Please add me.");
+  await expect(send).toHaveCount(0);
+});
+
+test("A7: a lost submission response reports unconfirmed delivery", async ({
+  page,
+}) => {
+  expectedBrowserErrors.push(/Failed to load resource: net::ERR_FAILED/);
+  await page.route("**/.netlify/functions/prolific-access", (route) =>
+    route.fulfill({
+      json: {
+        status: "nonmember",
+        projectId: route.request().postDataJSON().projectId,
+        requesterEmail: "scientist@example.com",
+        ownerEmail: "owner@example.com",
+      },
+    }),
+  );
+  await page.route("**/.netlify/functions/prolific-access-request", (route) =>
+    route.abort("failed"),
+  );
+  await selectStudy(page, "Study without ID");
+  await page
+    .getByRole("button", {
+      name: "Request project access to create Prolific study",
+    })
+    .click();
+  const dialog = page.getByRole("dialog");
+  const note = dialog.getByLabel("Optional note");
+  await note.fill("Please add me.");
+  const send = dialog.getByRole("button", { name: "Send request" });
+  await send.click();
+  await expect(dialog).toContainText("Email delivery could not be confirmed.");
+  await expect(note).toHaveValue("Please add me.");
+  await expect(send).toHaveCount(0);
+});
+
+test("A3: rejected tokens offer recovery and disabled access preserves Create", async ({
+  page,
+}) => {
+  await page.route("**/.netlify/functions/prolific-access", (route) =>
+    route.fulfill({ status: 401, json: { status: "invalid_token" } }),
+  );
+  expectedBrowserErrors.push(/401/);
+  await selectStudy(page, "Study without ID");
+  await expect(
+    page.getByText(
+      "Update your Prolific API token in EasyEyes and recheck access.",
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", {
+      name: "Request project access to create Prolific study",
+    }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Run", exact: true }),
+  ).toBeEnabled();
+  await page.route("**/.netlify/functions/prolific-access", (route) =>
+    route.fulfill({ json: { status: "disabled" } }),
+  );
+  await page.getByRole("button", { name: "Recheck Prolific access" }).click();
+  await expectRunnableActions(page);
+});
+
+test("A8: membership granted before submission refreshes Create", async ({
+  page,
+}) => {
+  let member = false;
+  await page.route("**/.netlify/functions/prolific-access", (route) =>
+    route.fulfill({
+      json: member
+        ? { status: "member" }
+        : {
+            status: "nonmember",
+            projectId: route.request().postDataJSON().projectId,
+            requesterEmail: "scientist@example.com",
+            ownerEmail: "owner@example.com",
+          },
+    }),
+  );
+  await page.route("**/.netlify/functions/prolific-access-request", (route) => {
+    member = true;
+    return route.fulfill({ json: { status: "member" } });
+  });
+  await selectStudy(page, "Study without ID");
+  await page
+    .getByRole("button", {
+      name: "Request project access to create Prolific study",
+    })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Send request" })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expectRunnableActions(page);
 });

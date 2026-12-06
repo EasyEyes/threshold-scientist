@@ -2,3 +2,4 @@
 // count loading. Keeping Firebase outside this bundle also prevents public
 // network access during deterministic browser tests.
 export const db = {};
+export const auth = {};

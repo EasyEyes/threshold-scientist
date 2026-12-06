@@ -23,7 +23,12 @@ import {
   prolificStudyCreationError,
 } from "./prolificErrors";
 import { getGlossary } from "../../threshold/parameters/glossaryRegistry";
-import { getProlificParticipantGroups } from "../../threshold/preprocess/prolificMetadata";
+import {
+  getProlificGroupResolution,
+  setProlificGroupResolution,
+  resolveProlificParticipantGroups,
+} from "../../threshold/preprocess/prolificMetadata";
+import { checkProlificGroupAccess } from "./ProlificAccessAction";
 
 const prolificStudySubmissionStatus = {
   RESERVED: "RESERVED",
@@ -410,6 +415,7 @@ export const prolificCreateDraft = async (
   incompatibleCompletionCode,
   abortedCompletionCode,
   token,
+  isCurrentContext = () => true,
 ) => {
   // Accept the former User-shaped argument temporarily for callers outside this
   // package. Running passes the selected study's immutable config directly.
@@ -462,6 +468,16 @@ export const prolificCreateDraft = async (
     ? [...new Set(blockList.split(",").map((item) => item.trim()))]
     : [];
 
+  const settingsSnapshot = JSON.stringify(prolificConfig);
+  const assertCurrent = () => {
+    if (
+      (typeof isCurrentContext === "function" && !isCurrentContext()) ||
+      JSON.stringify(prolificConfig) !== settingsSnapshot
+    )
+      throw new Error(
+        "Prolific study settings changed. Retry with the selected study.",
+      );
+  };
   const previousStudySettings = [
     previousStudyIncludeParameter,
     previousStudyExcludeParameter,
@@ -495,14 +511,7 @@ export const prolificCreateDraft = async (
   const participantGroupName = prolificConfig[completionGroupParameter]?.trim();
   const abortedParticipantGroupName =
     prolificConfig[abortedGroupParameter]?.trim();
-  const groupParameters = [
-    participantGroupName && completionGroupParameter,
-    abortedParticipantGroupName && abortedGroupParameter,
-  ]
-    .filter(Boolean)
-    .join(", ");
-
-  const [projectStudies, filterSets, participantGroups] = await Promise.all([
+  const [projectStudies, filterSets] = await Promise.all([
     studyParameters
       ? loadProlificLookup(
           studyParameters,
@@ -523,19 +532,6 @@ export const prolificCreateDraft = async (
               token,
               `/.netlify/functions/prolific/filter-sets/${metadataQuery}`,
             ),
-        )
-      : [],
-    groupParameters
-      ? loadProlificLookup(
-          groupParameters,
-          "list Prolific participant groups",
-          () =>
-            projectId
-              ? fetchProlificResults(
-                  token,
-                  `/.netlify/functions/prolific/participant-groups/${metadataQuery}`,
-                )
-              : getProlificParticipantGroups(token),
         )
       : [],
   ]);
@@ -594,18 +590,60 @@ export const prolificCreateDraft = async (
     }
   }
 
+  const needsParticipantGroups =
+    !!participantGroupName || !!abortedParticipantGroupName;
+
+  let groupResolution = getProlificGroupResolution(prolificConfig, token);
+  if (needsParticipantGroups && !groupResolution) {
+    if (prolificConfig.prolificWorkspaceProjectId) {
+      const access = await checkProlificGroupAccess(
+        token,
+        prolificConfig.prolificWorkspaceProjectId,
+      );
+      assertCurrent();
+      if (!["member", "outside", "disabled"].includes(access.status)) {
+        throw new Error(
+          access.status === "invalid_token"
+            ? "Update your Prolific API token and retry."
+            : "Prolific project access must be confirmed before creating this study. Recheck access and retry.",
+        );
+      }
+    }
+    try {
+      groupResolution = await resolveProlificParticipantGroups(
+        token,
+        projectId,
+        participantGroupName,
+        abortedParticipantGroupName,
+      );
+    } catch (error) {
+      if (error.category === "not_found" && Array.isArray(error.parameters)) {
+        const settings = error.parameters
+          .map((parameter) => `${parameter}: "${prolificConfig[parameter]}"`)
+          .join(", ");
+        throw Object.assign(new Error(`${settings}. ${error.message}`), {
+          category: error.category,
+          parameters: error.parameters,
+        });
+      }
+      throw error;
+    }
+    assertCurrent();
+    setProlificGroupResolution(prolificConfig, token, groupResolution);
+  }
+  assertCurrent();
   const filterSetId = requireNamedId(
     filterSets,
     screenerSetName,
     screenerSetParameter,
     "screener set",
   );
-  const participantGroupId = requireNamedId(
-    participantGroups,
-    participantGroupName,
-    completionGroupParameter,
-    "participant group",
-  );
+  const participantGroupId = groupResolution?.completionId;
+  if (participantGroupName && !participantGroupId)
+    throw new Error(
+      "The configured completion participant group could not be verified.",
+    );
+
   const completedActions = [
     {
       action: completionCodeAction,
@@ -619,12 +657,11 @@ export const prolificCreateDraft = async (
     });
   }
 
-  const abortedParticipantGroupId = requireNamedId(
-    participantGroups,
-    abortedParticipantGroupName,
-    abortedGroupParameter,
-    "participant group",
-  );
+  const abortedParticipantGroupId = groupResolution?.abortedId;
+  if (abortedParticipantGroupName && !abortedParticipantGroupId)
+    throw new Error(
+      "The configured aborted participant group could not be verified.",
+    );
 
   const abortedActions = [
     abortedCodeAction === COMPLETION_CODE_ACTION.REQUEST_RETURN
@@ -729,6 +766,7 @@ export const prolificCreateDraft = async (
       : {}),
   };
 
+  assertCurrent();
   let response;
   try {
     response = await fetch(prolificStudyDraftApiUrl, {
