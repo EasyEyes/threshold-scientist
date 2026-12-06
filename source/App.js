@@ -68,8 +68,9 @@ import {
 } from "./components/prolificIntegration";
 
 import {
-  clearProlificMetadataCache,
-  prefetchProlificParticipantGroups,
+  clearProlificGroupResolution,
+  getProlificGroupResolution,
+  setProlificGroupResolution,
 } from "../threshold/preprocess/prolificMetadata";
 
 import { getCompatibilityRequirements } from "../threshold/components/compatibilityCheck";
@@ -607,9 +608,22 @@ export default class App extends Component {
   }
 
   handleUpdateUser(newUser) {
+    const oldUser = this.state.user;
+    if (
+      oldUser?.id !== newUser?.id ||
+      oldUser?.username !== newUser?.username
+    ) {
+      for (const experiment of [
+        oldUser?.currentExperiment,
+        newUser?.currentExperiment,
+        this.state.currentProlificConfig,
+        this.state.previousExperimentViewed?.previousProlificConfig,
+      ]) {
+        if (experiment) clearProlificGroupResolution(experiment);
+      }
+    }
     if (this.state.user !== newUser) {
       this.cancelResourceRetry();
-      clearProlificMetadataCache();
     }
     this.setState({
       user: newUser,
@@ -695,37 +709,30 @@ export default class App extends Component {
   }
 
   async handleUploadProlificToken(prolificToken) {
-    clearProlificMetadataCache();
-    if (prolificToken)
-      void prefetchProlificParticipantGroups(prolificToken).catch(() => {});
-    this.setState({
-      prolificToken: prolificToken,
-      prolificAccount: prolificToken
-        ? await getProlificAccount(prolificToken)
-        : null,
-    });
+    return this.handleUpdateProlificToken(prolificToken);
   }
 
   async handleUpdateProlificToken(prolificToken) {
-    clearProlificMetadataCache();
-    if (prolificToken)
-      void prefetchProlificParticipantGroups(prolificToken).catch(() => {});
-    this.setState({
-      prolificToken: prolificToken,
-    });
-
-    // Load prolific account in background if token exists
-    if (prolificToken) {
-      try {
-        const account = await getProlificAccount(prolificToken);
+    const request = (this.prolificAccountRequest ?? 0) + 1;
+    this.prolificAccountRequest = request;
+    for (const experiment of [
+      this.state.user?.currentExperiment,
+      this.state.currentProlificConfig,
+      this.state.previousExperimentViewed?.previousProlificConfig,
+    ]) {
+      if (experiment) clearProlificGroupResolution(experiment);
+    }
+    this.setState({ prolificToken, prolificAccount: null });
+    if (!prolificToken) return;
+    try {
+      const account = await getProlificAccount(prolificToken);
+      if (this.prolificAccountRequest === request)
         this.setState({ prolificAccount: account });
-      } catch (error) {
+    } catch (error) {
+      if (this.prolificAccountRequest === request)
         captureError(error, "Error loading prolific account", {
           type: "prolific",
         });
-      }
-    } else {
-      this.setState({ prolificAccount: null });
     }
   }
 
@@ -816,10 +823,36 @@ export default class App extends Component {
   handleSetExperiment(experiment) {
     // Mutate directly to preserve User class prototype (spread operator loses it)
     const updatedUser = this.state.user;
+    const previousExperiment = updatedUser.currentExperiment;
     updatedUser.currentExperiment = {
-      ...this.state.user.currentExperiment,
+      ...previousExperiment,
       ...experiment,
     };
+    const resolution = getProlificGroupResolution(
+      previousExperiment,
+      this.state.prolificToken,
+    );
+    const sameGroupContext =
+      previousExperiment.prolificWorkspaceProjectId ===
+        updatedUser.currentExperiment.prolificWorkspaceProjectId &&
+      [
+        "_prolific2CompletionPathAddToGroup",
+        "_prolific2AbortedAddToGroup",
+      ].every(
+        (field) =>
+          String(previousExperiment[field] ?? "")
+            .trim()
+            .toLowerCase() ===
+          String(updatedUser.currentExperiment[field] ?? "")
+            .trim()
+            .toLowerCase(),
+      );
+    if (resolution && sameGroupContext)
+      setProlificGroupResolution(
+        updatedUser.currentExperiment,
+        this.state.prolificToken,
+        resolution,
+      );
     this.setState({ user: updatedUser });
   }
 
@@ -827,20 +860,38 @@ export default class App extends Component {
     // end of 'upload'
     // Mutate directly to preserve User class prototype (spread operator loses it)
     const updatedUser = this.state.user;
+    const previousExperiment = updatedUser.currentExperiment;
     updatedUser.currentExperiment = {
-      ...this.state.user.currentExperiment,
+      ...previousExperiment,
       experimentUrl: serviceUrl,
       participantRecruitmentServiceUrl: serviceUrl,
     };
+    const currentProlificConfig = createProlificStudyConfig(
+      updatedUser.currentExperiment,
+      { experimentUrl: createProlificExperimentUrl(experimentUrl) },
+    );
+    const resolution = getProlificGroupResolution(
+      previousExperiment,
+      this.state.prolificToken,
+    );
+    if (resolution) {
+      setProlificGroupResolution(
+        updatedUser.currentExperiment,
+        this.state.prolificToken,
+        resolution,
+      );
+      setProlificGroupResolution(
+        currentProlificConfig,
+        this.state.prolificToken,
+        resolution,
+      );
+    }
     this.setState({
       newRepo: newRepo,
       activeExperiment: newRepo,
       experimentStatus: "INACTIVE",
       user: updatedUser,
-      currentProlificConfig: createProlificStudyConfig(
-        updatedUser.currentExperiment,
-        { experimentUrl: createProlificExperimentUrl(experimentUrl) },
-      ),
+      currentProlificConfig,
       projectName: newRepo.path,
       ...this.nextStepStatus("running"),
     });

@@ -64,11 +64,6 @@ jest.mock("../components/prolificIntegration", () => ({
   getProlificStudySubmissions: jest.fn(),
 }));
 
-jest.mock("../../threshold/preprocess/prolificMetadata", () => ({
-  clearProlificMetadataCache: jest.fn(),
-  prefetchProlificParticipantGroups: jest.fn(() => Promise.resolve([])),
-}));
-
 jest.mock("../../threshold/components/compatibilityCheck", () => ({
   getCompatibilityRequirements: jest.fn(),
 }));
@@ -726,23 +721,134 @@ describe("App - footnote suppression while compiler errors show", () => {
     );
   });
 
-  it("clears the Prolific metadata cache when the user changes", () => {
+  it.each([
+    { prolificWorkspaceProjectId: "project-B" },
+    { _prolific2CompletionPathAddToGroup: "differentGroup" },
+    { prolificWorkspaceProjectId: "PROJECT-A" },
+  ])(
+    "G7 does not transfer compiled IDs after changed group context %j",
+    (patch) => {
+      const {
+        setProlificGroupResolution,
+        getProlificGroupResolution,
+      } = require("../../threshold/preprocess/prolificMetadata");
+      const experiment = {
+        _prolific2CompletionPathAddToGroup: "testGroup",
+        prolificWorkspaceProjectId: "project-a",
+      };
+      const app = new App({});
+      app.state = {
+        ...app.state,
+        user: { currentExperiment: experiment },
+        prolificToken: "token",
+      };
+      app.setState = (update) => {
+        app.state = { ...app.state, ...update };
+      };
+      setProlificGroupResolution(experiment, "token", {
+        completionId: "group-1",
+      });
+      app.handleSetExperiment(patch);
+      expect(
+        getProlificGroupResolution(app.state.user.currentExperiment, "token"),
+      ).toBeUndefined();
+    },
+  );
+
+  it("G1 carries transient compiled IDs through upload completion without serializing them", () => {
     const {
-      clearProlificMetadataCache,
+      setProlificGroupResolution,
+      getProlificGroupResolution,
     } = require("../../threshold/preprocess/prolificMetadata");
-    const ref = React.createRef();
-    render(<App ref={ref} />);
-
-    ref.current.handleUpdateUser({ id: "different-user" });
-
-    expect(clearProlificMetadataCache).toHaveBeenCalled();
+    const experiment = {
+      _prolific2CompletionPathAddToGroup: "testGroup",
+      prolificWorkspaceProjectId: "opaque-project",
+    };
+    const app = new App({});
+    app.state = {
+      ...app.state,
+      user: { currentExperiment: experiment },
+      prolificToken: "token",
+    };
+    app.setState = (update) => {
+      app.state = { ...app.state, ...update };
+    };
+    setProlificGroupResolution(experiment, "token", {
+      completionId: "group-1",
+    });
+    global.BroadcastChannel = jest.fn(() => ({ postMessage: jest.fn() }));
+    app.handleGetNewRepo(
+      { id: 7, path: "study" },
+      "https://run.example/study",
+      "https://service.example/study",
+    );
+    expect(
+      getProlificGroupResolution(app.state.currentProlificConfig, "token"),
+    ).toEqual({ completionId: "group-1" });
+    expect(JSON.stringify(app.state.currentProlificConfig)).not.toContain(
+      "group-1",
+    );
   });
 
-  it("prefetches participant groups without waiting for the Prolific account", async () => {
+  it("G7 clears transient IDs when the EasyEyes account changes", () => {
+    const {
+      setProlificGroupResolution,
+      getProlificGroupResolution,
+    } = require("../../threshold/preprocess/prolificMetadata");
+    const experiment = { _prolific2CompletionPathAddToGroup: "testGroup" };
+    const app = new App({});
+    app.state = {
+      ...app.state,
+      user: { id: 1, currentExperiment: experiment },
+      prolificToken: "token",
+      currentProlificConfig: experiment,
+    };
+    app.setState = (update) => {
+      app.state = { ...app.state, ...update };
+    };
+    setProlificGroupResolution(experiment, "token", {
+      completionId: "group-1",
+    });
+    app.handleUpdateUser({ id: 2, currentExperiment: {} });
+    expect(getProlificGroupResolution(experiment, "token")).toBeUndefined();
+  });
+
+  it("G7 changes credentials immediately and ignores older account responses", async () => {
     const { getProlificAccount } = require("../components/prolificIntegration");
     const {
-      prefetchProlificParticipantGroups,
+      setProlificGroupResolution,
+      getProlificGroupResolution,
     } = require("../../threshold/preprocess/prolificMetadata");
+    const pending = [];
+    getProlificAccount.mockImplementation(
+      () => new Promise((resolve) => pending.push(resolve)),
+    );
+    const experiment = { _prolific2CompletionPathAddToGroup: "testGroup" };
+    const app = new App({});
+    app.state = {
+      ...app.state,
+      user: { currentExperiment: experiment },
+      currentProlificConfig: experiment,
+      prolificToken: "a",
+    };
+    app.setState = (update) => {
+      app.state = { ...app.state, ...update };
+    };
+    setProlificGroupResolution(experiment, "a", { completionId: "group-1" });
+    const first = app.handleUploadProlificToken("b");
+    expect(app.state.prolificToken).toBe("b");
+    const second = app.handleUpdateProlificToken("a");
+    pending[1]({ id: "new-account" });
+    await second;
+    pending[0]({ id: "old-account" });
+    await first;
+    expect(app.state.prolificToken).toBe("a");
+    expect(app.state.prolificAccount.id).toBe("new-account");
+    expect(getProlificGroupResolution(experiment, "a")).toBeUndefined();
+  });
+
+  it("does not request participant groups on token update", async () => {
+    const { getProlificAccount } = require("../components/prolificIntegration");
     let resolveAccount;
     getProlificAccount.mockReturnValue(
       new Promise((resolve) => (resolveAccount = resolve)),
@@ -752,9 +858,11 @@ describe("App - footnote suppression while compiler errors show", () => {
 
     const update = ref.current.handleUpdateProlificToken("prolific-token");
     await Promise.resolve();
-    expect(prefetchProlificParticipantGroups).toHaveBeenCalledWith(
-      "prolific-token",
-    );
+    expect(
+      global.fetch.mock.calls.some(([url]) =>
+        String(url).includes("participant-groups"),
+      ),
+    ).toBe(false);
 
     resolveAccount({ id: "account-1" });
     await update;

@@ -1,5 +1,11 @@
 import { expect, test } from "@playwright/test";
 
+test.beforeEach(async ({ page }) => {
+  await page.route("**/.netlify/functions/prolific-access", (route) =>
+    route.fulfill({ json: { status: "member" } }),
+  );
+});
+
 const contrastRatio = (foreground, background) => {
   const luminance = (rgb) => {
     const channels = rgb

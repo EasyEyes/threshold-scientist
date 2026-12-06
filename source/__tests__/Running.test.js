@@ -360,7 +360,40 @@ describe("Running Prolific study creation", () => {
       "incompatible",
       "aborted",
       "token",
+      expect.any(Function),
     );
+  });
+
+  it("G8 does not create a draft after the account changes while settings are pending", async () => {
+    const running = new Running({
+      user: { currentExperiment: {} },
+      activeExperiment: { id: 42 },
+      prolificToken: "old-token",
+      currentProlificConfig: {},
+      functions: { handleUpdateUser: jest.fn() },
+    });
+    running.setState = (update) => {
+      running.state = { ...running.state, ...update };
+    };
+    let finish;
+    getProlificStudyId.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const placeholder = {
+      close: jest.fn(),
+      focus: jest.fn(),
+      location: { replace: jest.fn() },
+    };
+    window.open = jest.fn(() => placeholder);
+    const pending = running.createOrOpenProlificStudy();
+    running.props = { ...running.props, prolificToken: "new-token" };
+    finish(null);
+    await pending;
+    expect(prolificCreateDraft).not.toHaveBeenCalled();
+    expect(placeholder.close).toHaveBeenCalled();
+    expect(createProlificStudyIdFile).not.toHaveBeenCalled();
   });
 
   it("opens an existing study without creating a duplicate draft", async () => {

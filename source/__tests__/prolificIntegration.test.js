@@ -1,4 +1,8 @@
 import {
+  resolveProlificParticipantGroups,
+  setProlificGroupResolution,
+} from "../../threshold/preprocess/prolificMetadata";
+import {
   prolificCreateDraft,
   getProlificAccount,
   getProlificStudySubmissions,
@@ -9,7 +13,6 @@ import {
   COMPLETION_CODE_TYPE,
 } from "../components/prolificConstants";
 import { getGlossary } from "../../threshold/parameters/glossaryRegistry";
-import { clearProlificMetadataCache } from "../../threshold/preprocess/prolificMetadata";
 
 jest.mock("../../threshold/parameters/glossaryRegistry", () => ({
   getGlossary: jest.fn(),
@@ -30,7 +33,8 @@ describe("Prolific Integration - New Parameters", () => {
   beforeEach(() => {
     // Reset all mocks before each test
     jest.clearAllMocks();
-    clearProlificMetadataCache();
+    AbortSignal.timeout = () => new AbortController().signal;
+    AbortSignal.any = (signals) => signals[0];
 
     // Setup default values
     mockToken = "test-prolific-token";
@@ -257,6 +261,269 @@ describe("Prolific Integration - New Parameters", () => {
       });
     });
   };
+
+  it("G1 reuses compiled IDs for both actions without a second group request", async () => {
+    const config = mockUser.currentExperiment;
+    config._prolific2CompletionPathAddToGroup = "testGroup";
+    config._prolific2AbortedAddToGroup = "TESTGROUP";
+    mockParticipantGroups([{ id: "group-1", name: "testGroup" }]);
+    const ids = await resolveProlificParticipantGroups(
+      mockToken,
+      undefined,
+      "testGroup",
+      "TESTGROUP",
+    );
+    setProlificGroupResolution(config, mockToken, ids);
+    await prolificCreateDraft(
+      config,
+      mockInternalName,
+      mockCompletionCode,
+      mockIncompatibleCode,
+      mockAbortedCode,
+      mockToken,
+    );
+    expect(
+      global.fetch.mock.calls.filter(([url]) =>
+        url.includes("participant-groups"),
+      ),
+    ).toHaveLength(1);
+    const payload = getDraftRequestBody();
+    for (const type of [
+      COMPLETION_CODE_TYPE.COMPLETED,
+      COMPLETION_CODE_TYPE.ABORTED,
+    ]) {
+      expect(
+        payload.completion_codes.find((c) => c.code_type === type).actions,
+      ).toContainEqual({
+        action: COMPLETION_CODE_ACTION.ADD_TO_PARTICIPANT_GROUP,
+        participant_group: "group-1",
+      });
+    }
+    expect(JSON.stringify(config)).not.toContain("group-1");
+    expect(JSON.stringify(config)).not.toContain(mockToken);
+  });
+
+  it("G12 preserves the validated action and sends only one POST when Prolific rejects a deleted group", async () => {
+    const config = mockUser.currentExperiment;
+    config._prolific2CompletionPathAddToGroup = "testGroup";
+    setProlificGroupResolution(config, mockToken, {
+      completionId: "deleted-group",
+    });
+    global.fetch.mockResolvedValue({
+      ok: false,
+      status: 400,
+      json: async () => ({
+        error: {
+          status: 400,
+          detail: {
+            participant_group: ["Participant group no longer exists."],
+          },
+        },
+      }),
+    });
+    await expect(
+      prolificCreateDraft(
+        config,
+        mockInternalName,
+        mockCompletionCode,
+        mockIncompatibleCode,
+        mockAbortedCode,
+        mockToken,
+      ),
+    ).rejects.toThrow("Participant group no longer exists");
+    const postCalls = global.fetch.mock.calls.filter(
+      ([, options]) => options?.method === "POST",
+    );
+    expect(postCalls).toHaveLength(1);
+    expect(
+      getDraftRequestBody().completion_codes.find(
+        (c) => c.code_type === COMPLETION_CODE_TYPE.COMPLETED,
+      ).actions,
+    ).toContainEqual({
+      action: COMPLETION_CODE_ACTION.ADD_TO_PARTICIPANT_GROUP,
+      participant_group: "deleted-group",
+    });
+    expect(
+      global.fetch.mock.calls.some(([url]) =>
+        url.includes("participant-groups"),
+      ),
+    ).toBe(false);
+  });
+
+  it("G7 resolves fresh IDs after the scientist token changes", async () => {
+    const config = mockUser.currentExperiment;
+    config.prolificWorkspaceProjectId = "project-1";
+    config._prolific2CompletionPathAddToGroup = "testGroup";
+    setProlificGroupResolution(config, mockToken, {
+      completionId: "old-account-group",
+    });
+    global.fetch.mockImplementation(async (url) => {
+      if (url.includes("prolific-access"))
+        return { ok: true, json: async () => ({ status: "disabled" }) };
+      if (url.includes("participant-groups"))
+        return {
+          ok: true,
+          json: async () => ({
+            results: [{ id: "new-account-group", name: "testGroup" }],
+          }),
+        };
+      return {
+        ok: true,
+        json: async () => ({ status: "UNPUBLISHED", id: "draft-1" }),
+      };
+    });
+    await prolificCreateDraft(
+      config,
+      mockInternalName,
+      mockCompletionCode,
+      mockIncompatibleCode,
+      mockAbortedCode,
+      "new-token",
+    );
+    expect(
+      global.fetch.mock.calls.filter(([url]) =>
+        url.includes("participant-groups"),
+      ),
+    ).toHaveLength(1);
+    expect(global.fetch.mock.calls[0][0]).toBe(
+      "/.netlify/functions/prolific-access",
+    );
+    expect(
+      global.fetch.mock.calls.every(
+        ([, options]) => options.headers.authorization === "Token new-token",
+      ),
+    ).toBe(true);
+    const payload = getDraftRequestBody();
+    expect(
+      payload.completion_codes.find(
+        (c) => c.code_type === COMPLETION_CODE_TYPE.COMPLETED,
+      ).actions,
+    ).toContainEqual({
+      action: COMPLETION_CODE_ACTION.ADD_TO_PARTICIPANT_GROUP,
+      participant_group: "new-account-group",
+    });
+    expect(JSON.stringify(payload)).not.toContain("old-account-group");
+  });
+
+  it("G9 checks access then resolves saved-study groups in the selected project", async () => {
+    const config = mockUser.currentExperiment;
+    config.prolificWorkspaceProjectId = "opaque/project";
+    config._prolific2CompletionPathAddToGroup = "testGroup";
+    global.fetch.mockImplementation(async (url) => {
+      if (url.includes("prolific-access"))
+        return { ok: true, json: async () => ({ status: "disabled" }) };
+      if (url.includes("participant-groups"))
+        return {
+          ok: true,
+          json: async () => ({
+            results: [{ id: "group-1", name: "testGroup" }],
+          }),
+        };
+      return {
+        ok: true,
+        json: async () => ({ status: "UNPUBLISHED", id: "study-1" }),
+      };
+    });
+    await prolificCreateDraft(
+      config,
+      mockInternalName,
+      mockCompletionCode,
+      mockIncompatibleCode,
+      mockAbortedCode,
+      mockToken,
+    );
+    expect(global.fetch.mock.calls[0][0]).toBe(
+      "/.netlify/functions/prolific-access",
+    );
+    expect(global.fetch.mock.calls[1][0]).toContain(
+      "project_id=opaque%2Fproject",
+    );
+    expect(getDraftRequestBody().project).toBe("opaque/project");
+  });
+
+  it("G5 nonmembership prevents group reads and draft writes", async () => {
+    const config = mockUser.currentExperiment;
+    config.prolificWorkspaceProjectId = "project-1";
+    config._prolific2CompletionPathAddToGroup = "testGroup";
+    global.fetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        status: "nonmember",
+        projectId: "project-1",
+        ownerEmail: "owner@example.test",
+        requesterEmail: "scientist@example.test",
+      }),
+    });
+    await expect(
+      prolificCreateDraft(
+        config,
+        mockInternalName,
+        mockCompletionCode,
+        mockIncompatibleCode,
+        mockAbortedCode,
+        mockToken,
+      ),
+    ).rejects.toThrow();
+    expect(global.fetch.mock.calls.map(([url]) => url)).toEqual([
+      "/.netlify/functions/prolific-access",
+    ]);
+  });
+
+  it("G5 blocks draft POST when a configured group lookup fails", async () => {
+    mockUser.currentExperiment._prolific2CompletionPathAddToGroup = "testGroup";
+    global.fetch.mockResolvedValue({
+      ok: false,
+      status: 400,
+      json: async () => ({ error: "Rejected query" }),
+    });
+    await expect(
+      prolificCreateDraft(
+        mockUser,
+        mockInternalName,
+        mockCompletionCode,
+        mockIncompatibleCode,
+        mockAbortedCode,
+        mockToken,
+      ),
+    ).rejects.toThrow();
+    expect(
+      global.fetch.mock.calls.filter(
+        ([, options]) => options?.method === "POST",
+      ),
+    ).toHaveLength(0);
+  });
+
+  it("G8 blocks draft POST after the active context changes during metadata reads", async () => {
+    mockUser.currentExperiment._prolific2CompletionPathAddToGroup = "testGroup";
+    let finish;
+    global.fetch.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    let current = true;
+    const pending = prolificCreateDraft(
+      mockUser,
+      mockInternalName,
+      mockCompletionCode,
+      mockIncompatibleCode,
+      mockAbortedCode,
+      mockToken,
+      () => current,
+    );
+    await Promise.resolve();
+    current = false;
+    finish({
+      ok: true,
+      json: async () => ({ results: [{ id: "group-1", name: "testGroup" }] }),
+    });
+    await expect(pending).rejects.toThrow();
+    expect(
+      global.fetch.mock.calls.filter(
+        ([, options]) => options?.method === "POST",
+      ),
+    ).toHaveLength(0);
+  });
 
   describe("_prolific2CompletionPath Parameter", () => {
     it("should default to AUTOMATICALLY_APPROVE when _prolific2CompletionPath is not set", async () => {

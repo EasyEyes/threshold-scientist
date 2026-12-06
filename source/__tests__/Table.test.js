@@ -1907,3 +1907,83 @@ describe("Table compile-error visibility reporting", () => {
     expect(handleSetCompileErrorsVisible).toHaveBeenLastCalledWith(false);
   });
 });
+
+describe("Table Prolific access before dependent validation", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    AbortSignal.timeout = () => new AbortController().signal;
+    AbortSignal.any = (signals) => signals[0];
+    const glossary = require("../components/glossaryApi");
+    glossary.fetchGlossaryVersion.mockResolvedValue({ version: "2.0" });
+    glossary.fetchGlossaryData.mockResolvedValue(mockGlossaryData);
+  });
+
+  it("blocks a mounted nonmember compile and offers the existing request workflow", async () => {
+    const props = makeProps({ prolificToken: "scientist" });
+    const ref = React.createRef();
+    const { findByRole } = render(<Table ref={ref} {...props} />);
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        status: "nonmember",
+        projectId: "selected",
+        ownerEmail: "owner@example.test",
+        requesterEmail: "scientist@example.test",
+      }),
+    });
+    preprocessExperimentFile.mockImplementationOnce(
+      async (_file, _user, _errors, resources) => {
+        await expect(
+          resources.beforeProlificGroupLookup({
+            projectId: "selected",
+            token: "scientist",
+          }),
+        ).rejects.toThrow("Request Prolific project access");
+      },
+    );
+    await ref.current.handleTable(new File(["a,b"], "groups.csv"));
+    expect(
+      await findByRole("button", { name: /Request project access/ }),
+    ).toBeVisible();
+    expect(
+      global.fetch.mock.calls.every(([url]) =>
+        url.endsWith("/prolific-access"),
+      ),
+    ).toBe(true);
+    expect(props.functions.handleUpdateUser).not.toHaveBeenCalled();
+  });
+
+  it("invalidates a delayed access check when the account changes", async () => {
+    const props = makeProps({ prolificToken: "scientist" });
+    const ref = React.createRef();
+    const { rerender } = render(<Table ref={ref} {...props} />);
+    let release;
+    global.fetch = jest.fn(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    let entered;
+    const started = new Promise((resolve) => {
+      entered = resolve;
+    });
+    preprocessExperimentFile.mockImplementationOnce(
+      async (_file, _user, _errors, resources) => {
+        const pending = resources.beforeProlificGroupLookup({
+          projectId: "selected",
+          token: "scientist",
+        });
+        entered();
+        await expect(pending).rejects.toThrow("replaced");
+        expect(resources.isProlificContextCurrent()).toBe(false);
+      },
+    );
+    const compiling = ref.current.handleTable(new File(["a,b"], "groups.csv"));
+    await started;
+    rerender(<Table ref={ref} {...props} prolificToken="replacement" />);
+    release({ ok: true, json: async () => ({ status: "member" }) });
+    await compiling;
+    expect(props.functions.handleUpdateUser).not.toHaveBeenCalled();
+  });
+});
