@@ -22,6 +22,10 @@ declare global {
   interface Window {
     __EASYEYES_E2E__: {
       setProlificToken: (token: string) => void;
+      resultDownloads: {
+        repositoryId: string;
+        files: Record<string, string>;
+      }[];
       repositories: Record<
         string,
         { files: Record<string, string>; commits: object[] }

@@ -25,7 +25,15 @@ export const getAllProjects = async () => [];
 export const runExperiment = async () => ({ newStatus: "RUNNING" });
 export const getRetryDelayMs = () => 0;
 export const downloadCommonResources = async () => {};
-export const downloadDataFolder = async () => {};
+export const downloadDataFolder = async (_user, project, enrichResults) => {
+  const files = { "participant.results.csv": "session,response\n1,A" };
+  await enrichResults?.(project.name, {
+    file: (name, content) => {
+      files[name] = content;
+    },
+  });
+  state().resultDownloads?.push({ repositoryId: project.id, files });
+};
 export const getExperimentStatus = async () => "RUNNING";
 
 export const getProlificStudyId = async (_user, repositoryId) =>
@@ -41,13 +49,10 @@ export const createProlificStudyIdFile = async (
   repository.commits.push({ action: "create", path: "ProlificStudyId.txt" });
 };
 
-export const generateAndUploadCompletionURL = async (
-  _user,
-  activeExperiment,
-) => {
+export const generateAndUploadCompletionURL = async (activeExperiment) => {
   const repository = state().repositories[activeExperiment.id];
   repository.files["recruitmentServiceConfig.csv"] =
-    "name,completionCode\nProlific,COMPLETE";
+    "name,Prolific\ncode,COMPLETE\nincompatible-completion-code,INCOMPATIBLE\naborted-completion-code,ABORTED\nurl,https://app.prolific.com/submissions/complete?cc=COMPLETE\nprolificWorkspace,true";
   repository.commits.push({
     action: "create",
     path: "recruitmentServiceConfig.csv",

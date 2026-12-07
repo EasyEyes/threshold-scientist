@@ -1,10 +1,8 @@
+import { createOrUpdateProlificToken } from "./components/prolificToken";
 import React, { Component } from "react";
 import Swal from "sweetalert2";
 
-import {
-  createOrUpdateProlificToken,
-  DEFAULT_EXPERIMENT_LANGUAGE,
-} from "../threshold/preprocess/gitlabUtils";
+import { DEFAULT_EXPERIMENT_LANGUAGE } from "../threshold/preprocess/gitlabUtils";
 import { compatibilityRequirements as globalCompatibilityReq } from "../threshold/preprocess/global";
 import { displayExperimentNeedsPopup } from "./components/ExperimentNeeds";
 import { durations } from "../threshold/preprocess/getDuration";
@@ -88,26 +86,6 @@ export default class StatusLines extends Component {
 
   getStatusLineFilename(filename) {
     return <span className="status-line-content">{filename}</span>;
-  }
-
-  getProlificStudyStatus = async () => {
-    const { prolificToken, user, activeExperiment } = this.props;
-    const repo = activeExperiment !== "new" ? activeExperiment : null;
-    await this.props.functions.getProlificStudySubmissionDetails(
-      user,
-      prolificToken,
-      repo?.id,
-    );
-  };
-
-  async componentDidUpdate(prevProps) {
-    if (
-      this.props.activeExperiment !== prevProps.activeExperiment &&
-      !isEmptyRepository(this.props.activeExperiment)
-    ) {
-      await this.getProlificStudyStatus();
-    }
-    // await this.props.functions.getprofileStatement();
   }
 
   async componentDidMount() {
@@ -247,6 +225,26 @@ export default class StatusLines extends Component {
       .toString()
       .trim();
 
+    const prolificTokenHelp = (
+      <Question
+        title={"Change Prolific token"}
+        text={`
+                        <p>Clicking this button lets you update the Prolific API token that connects EasyEyes to your Prolific account. This token is stored in your Pavlovia account and is used to create and manage Prolific studies automatically. Use this button if you want to:
+                        <ul>
+                          <li>switch to a different Prolific account (e.g., personal vs. institutional)</li>
+                          <li>replace a token that has expired or been revoked</li>
+                          <li>fix connection errors when creating Prolific studies</li>
+                          <li>update your security credentials</li>
+                        </ul>
+                        </p>
+                        <p><strong>1. Get a new token:</strong><br/>
+                        Log in to Prolific → Settings (blue sidebar) → Go to API token page → create and copy a new token.
+                        </p>
+                        <p><strong>2. Then click this button,</strong> and paste in the token when prompted.</p>
+                        <p><strong>Note:</strong> This does not change your Prolific account. It only affects the connection token used by EasyEyes.</p>
+                      `}
+      />
+    );
     return (
       <ul className="status-lines" style={{ marginBottom: "8px" }}>
         <StatusLine
@@ -315,7 +313,9 @@ export default class StatusLines extends Component {
                   <span className="status-line-content prolific-account">
                     {prolificAccount
                       ? `${prolificAccount.name} (${prolificAccount.email})`
-                      : "Failed to connect, please check if your Prolific token is correct."}
+                      : prolificAccount === null
+                      ? "Failed to connect, please check if your Prolific token is correct."
+                      : ""}
                   </span>
                   <div
                     style={{
@@ -336,37 +336,29 @@ export default class StatusLines extends Component {
                     >
                       Change Prolific token
                     </button>
-                    <Question
-                      title={"Change Prolific token"}
-                      text={`
-                        <p>Clicking this button lets you update the Prolific API token that connects EasyEyes to your Prolific account. This token is stored in your Pavlovia account and is used to create and manage Prolific studies automatically. Use this button if you want to:
-                        <ul>
-                          <li>switch to a different Prolific account (e.g., personal vs. institutional)</li>
-                          <li>replace a token that has expired or been revoked</li>
-                          <li>fix connection errors when creating Prolific studies</li>
-                          <li>update your security credentials</li>
-                        </ul>
-                        </p>
-                        <p><strong>1. Get a new token:</strong><br/>
-                        Log in to Prolific → Settings (blue sidebar) → Go to API token page → create and copy a new token.
-                        </p>
-                        <p><strong>2. Then click this button,</strong> and paste in the token when prompted.</p>
-                        <p><strong>Note:</strong> This does not change your Prolific account. It only affects the connection token used by EasyEyes.</p>
-                      `}
-                    />
+                    {prolificTokenHelp}
                   </div>
                 </>
               ) : (
-                <button
-                  className="button-small button-grey"
-                  onClick={async (e) => {
-                    // change this button class to button-wait
-                    e.target.classList.add("button-wait");
-                    this.popToUploadProlificToken();
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.3rem",
                   }}
                 >
-                  Connect to Prolific
-                </button>
+                  <button
+                    className="button-small button-grey"
+                    onClick={async (e) => {
+                      // change this button class to button-wait
+                      e.target.classList.add("button-wait");
+                      this.popToUploadProlificToken();
+                    }}
+                  >
+                    Connect to Prolific
+                  </button>
+                  {prolificTokenHelp}
+                </div>
               )
             ) : (
               "Please connect to Pavlovia first"
@@ -483,7 +475,7 @@ export default class StatusLines extends Component {
         />
 
         <StatusLine
-          activated={showExperimentURL}
+          activated={showExperimentURL && Boolean(prolificStudyStatus)}
           title={"Prolific"}
           content={
             (user && projectName && experimentStatus === "RUNNING") ||

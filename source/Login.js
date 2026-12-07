@@ -3,7 +3,7 @@ import "regenerator-runtime";
 import Swal from "sweetalert2";
 
 import { downloadDataFolder } from "../threshold/preprocess/gitlabUtils";
-import { getUserInfo, redirectToOauth2 } from "../threshold/preprocess/user";
+import { redirectToOauth2 } from "../threshold/preprocess/user";
 import { tempAccessToken } from "../threshold/preprocess/global";
 import { captureError } from "./sentry";
 
@@ -180,8 +180,7 @@ export default class Login extends Component {
           if (storedSession) {
             // We have a valid stored session, use it
             console.log("Valid stored session found, logging in automatically");
-            const [user, resourcesPromise, prolificTokenPromise] =
-              storedSession;
+            const [user, resourcesPromise] = storedSession;
 
             // Set access token for backward compatibility
             tempAccessToken.t = user.accessToken;
@@ -194,18 +193,6 @@ export default class Login extends Component {
               undefined,
             );
 
-            // Update prolific token when ready
-            prolificTokenPromise
-              .then((prolificToken) => {
-                if (this.props.functions.handleUpdateProlificToken) {
-                  this.props.functions.handleUpdateProlificToken(prolificToken);
-                }
-              })
-              .catch((error) => {
-                captureError(error, "Error loading prolific token", {
-                  step: "loadProlificToken",
-                });
-              });
             return;
           }
         } catch (error) {
@@ -287,12 +274,6 @@ export default class Login extends Component {
         );
         return getCommonResourcesNames(user);
       });
-      const prolificTokenPromise = user.projectList.then(async () => {
-        const { getProlificToken } = await import(
-          "../threshold/preprocess/gitlabUtils"
-        );
-        return getProlificToken(user);
-      });
       this.setState({ login: "complete" }); // Handle login immediately with user and promises
       this.props.functions.handleLogin(
         user,
@@ -300,20 +281,6 @@ export default class Login extends Component {
         accessToken,
         undefined,
       );
-
-      // Update prolific token when it's ready
-      prolificTokenPromise
-        .then((prolificToken) => {
-          // Update prolific token in app state via a method we'll need to add
-          if (this.props.functions.handleUpdateProlificToken) {
-            this.props.functions.handleUpdateProlificToken(prolificToken);
-          }
-        })
-        .catch((error) => {
-          captureError(error, "Error loading prolific token:", {
-            step: "loadProlificToken",
-          });
-        });
     } catch (error) {
       captureError(error, "Error initializing user:", {
         step: "initializeUser",

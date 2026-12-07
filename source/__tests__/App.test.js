@@ -1,3 +1,7 @@
+jest.mock("../components/prolificPersistence", () => ({
+  getProlificStudyConfig: jest.fn(),
+  getRecruitmentServiceConfig: jest.fn(),
+}));
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import App, { normalizeRecruitmentInformation } from "../App";
@@ -30,14 +34,11 @@ jest.mock("../../threshold/preprocess/gitlabUtils", () => ({
   getCompatibilityRequirementsForProject: jest.fn(),
   getExperimentStatus: jest.fn(),
   getOriginalFileNameForProject: jest.fn(),
-  getRecruitmentServiceConfig: jest.fn(),
   getDurationForProject: jest.fn(),
   getLanguageInfoForProject: jest.fn(async () => ({
     language: "en",
     phrasesColumnName: "",
   })),
-  getProlificStudyConfig: jest.fn(),
-  getProlificStudyId: jest.fn(),
   getDataFolderCsvLength: jest.fn(),
   runExperiment: jest.fn(),
   getAllProjects: jest.fn(),
@@ -176,7 +177,6 @@ describe("App - handleSetActivateExperiment", () => {
       getDurationForProject,
       getExperimentStatus,
       getOriginalFileNameForProject,
-      getRecruitmentServiceConfig,
     } = require("../../threshold/preprocess/gitlabUtils");
     getExperimentStatus.mockResolvedValue("INACTIVE");
     Swal.fire.mockImplementation(async ({ didOpen }) => {
@@ -205,7 +205,9 @@ describe("App - handleSetActivateExperiment", () => {
     expect(getDurationForProject).not.toHaveBeenCalled();
     expect(getCompatibilityRequirementsForProject).not.toHaveBeenCalled();
     expect(getOriginalFileNameForProject).not.toHaveBeenCalled();
-    expect(getRecruitmentServiceConfig).not.toHaveBeenCalled();
+    expect(
+      require("../components/prolificPersistence").getRecruitmentServiceConfig,
+    ).not.toHaveBeenCalled();
     expect(getExperimentStatus).toHaveBeenCalledWith(fakeThis.state.user, {
       id: emptyExperiment.id,
     });
@@ -253,6 +255,7 @@ describe("empty repository view lifecycle", () => {
       },
       setState: jest.fn(),
       setModeToRun: jest.fn(),
+      refreshProlificAccess: jest.fn(),
     };
 
     await Running.prototype.componentDidMount.call(fakeThis);
@@ -731,7 +734,7 @@ describe("App - footnote suppression while compiler errors show", () => {
       const {
         setProlificGroupResolution,
         getProlificGroupResolution,
-      } = require("../../threshold/preprocess/prolificMetadata");
+      } = require("../components/prolificMetadata");
       const experiment = {
         _prolific2CompletionPathAddToGroup: "testGroup",
         prolificWorkspaceProjectId: "project-a",
@@ -759,7 +762,7 @@ describe("App - footnote suppression while compiler errors show", () => {
     const {
       setProlificGroupResolution,
       getProlificGroupResolution,
-    } = require("../../threshold/preprocess/prolificMetadata");
+    } = require("../components/prolificMetadata");
     const experiment = {
       _prolific2CompletionPathAddToGroup: "testGroup",
       prolificWorkspaceProjectId: "opaque-project",
@@ -794,7 +797,7 @@ describe("App - footnote suppression while compiler errors show", () => {
     const {
       setProlificGroupResolution,
       getProlificGroupResolution,
-    } = require("../../threshold/preprocess/prolificMetadata");
+    } = require("../components/prolificMetadata");
     const experiment = { _prolific2CompletionPathAddToGroup: "testGroup" };
     const app = new App({});
     app.state = {
@@ -818,7 +821,7 @@ describe("App - footnote suppression while compiler errors show", () => {
     const {
       setProlificGroupResolution,
       getProlificGroupResolution,
-    } = require("../../threshold/preprocess/prolificMetadata");
+    } = require("../components/prolificMetadata");
     const pending = [];
     getProlificAccount.mockImplementation(
       () => new Promise((resolve) => pending.push(resolve)),

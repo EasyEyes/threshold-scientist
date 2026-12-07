@@ -4,10 +4,8 @@ import Swal from "sweetalert2";
 
 import { handleDrop } from "./components/dropzone";
 import ResourceButtons from "./ResourceButtons";
-import {
-  ProlificAccessAction,
-  checkProlificGroupAccess,
-} from "./components/ProlificAccessAction";
+import { validateProlificCompile } from "./components/prolificEligibility";
+import { setProlificGroupResolution } from "./components/prolificMetadata";
 import { preprocessExperimentFile } from "../threshold/preprocess/main";
 import { loadGlossaryRows } from "../threshold/parameters/glossaryLink";
 import AlertCard from "./components/AlertCard";
@@ -81,8 +79,6 @@ import {
 } from "../threshold/preprocess/compileMode";
 import { endCompileTiming } from "../threshold/preprocess/compileTiming";
 
-const noExistingCompileStudy = async () => null;
-
 export default class Table extends Component {
   constructor(props) {
     super(props);
@@ -148,7 +144,6 @@ export default class Table extends Component {
   compileFiles(files, source, preview = undefined) {
     this.compileController?.abort();
     this.compileController = new AbortController();
-    this.setState({ blockedProlificAccess: null });
     beginCompile(source);
     this.pendingPreview = preview ?? null;
     this.currentDropFileNames = files.map((file) => file.name);
@@ -644,32 +639,14 @@ export default class Table extends Component {
     }
 
     if (!isCurrent()) return;
-    resolvedResources.isProlificContextCurrent = isCurrent;
-    resolvedResources.beforeProlificGroupLookup = async ({
-      projectId,
-      token,
-    }) => {
-      if (!isCurrent())
-        throw new Error("Compilation was replaced. Compile again.");
-      if (!projectId) return;
-      const access = await checkProlificGroupAccess(
-        token,
-        projectId,
+    let prolificValidation;
+    resolvedResources.validateProlific = async (input) => {
+      prolificValidation = await validateProlificCompile(
+        input,
+        credential,
         controller.signal,
       );
-      if (!isCurrent())
-        throw new Error("Compilation was replaced. Compile again.");
-      if (!["member", "outside", "disabled"].includes(access.status)) {
-        Swal.close();
-        this.setState({ blockedProlificAccess: { projectId, token, account } });
-        throw new Error(
-          access.status === "invalid_token"
-            ? "Update your Prolific API token and compile again."
-            : access.status === "nonmember"
-            ? "Request Prolific project access below, then compile again after joining the workspace."
-            : "Prolific access verification is unavailable. Recheck access and compile again.",
-        );
-      }
+      return prolificValidation;
     };
     recordCompilerPhase(operation, "preprocessing-started");
     // Parameter→glossary-row map for error links: fetch in parallel with the
@@ -699,6 +676,16 @@ export default class Table extends Component {
           requestedPhraseFileName, // : string
         ) => {
           if (!isCurrent()) return;
+          if (
+            prolificValidation?.groups &&
+            !errorList.some((alert) => alert.kind === "error")
+          ) {
+            setProlificGroupResolution(
+              user.currentExperiment,
+              credential,
+              prolificValidation.groups,
+            );
+          }
           // Rows for parameter links were fetched in parallel with the
           // compile (kicked off before preprocessing), so this is normally
           // already resolved. If a slow retry just started, render after a
@@ -1013,7 +1000,6 @@ export default class Table extends Component {
 
   async reset(invalidate = true) {
     if (invalidate) this.compileController?.abort();
-    this.setState({ blockedProlificAccess: null });
     await this.props.functions.handleReturnToStep("table");
     this.setState({
       tableName: null,
@@ -1141,24 +1127,6 @@ export default class Table extends Component {
           <div className="resource-buttons">{resourceButtons}</div>
         </div>
 
-        {this.state.blockedProlificAccess &&
-          this.state.blockedProlificAccess.account === this.props.user &&
-          this.state.blockedProlificAccess.token ===
-            this.props.prolificToken && (
-            <ProlificAccessAction
-              user={this.props.user}
-              repositoryId="compilation"
-              projectId={this.state.blockedProlificAccess.projectId}
-              token={this.state.blockedProlificAccess.token}
-              studyState="idle"
-              readStudyId={noExistingCompileStudy}
-            >
-              <p>
-                Prolific access is available. Select the spreadsheet again to
-                compile.
-              </p>
-            </ProlificAccessAction>
-          )}
         {this.state.tableName ? (
           <p
             className={`dropzone-around-text emphasize${

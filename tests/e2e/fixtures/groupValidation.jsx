@@ -28,6 +28,7 @@ class FixtureTable extends Table {
 class FixtureRunning extends Running {
   componentDidMount() {
     this.focusDiagnostics();
+    void this.refreshProlificAccess();
   }
 }
 const noOp = () => {};
@@ -66,6 +67,7 @@ export default class GroupValidation extends React.Component {
     return {};
   }
   compile = async (file) => {
+    this.setState({ uploaded: false, compiled: false, compileWarnings: [] });
     try {
       await this.table.current.handleTable(file);
     } finally {
@@ -95,7 +97,8 @@ export default class GroupValidation extends React.Component {
     const functions = {
       handleReturnToStep: noOp,
       handleSetFilename: noOp,
-      handleSetCompileWarnings: noOp,
+      handleSetCompileWarnings: (compileWarnings) =>
+        this.setState({ compileWarnings }),
       handleUpdateUser: (next) => this.setState({ user: next, compiled: true }),
       handleSetActivateExperiment: noOp,
       getProlificStudySubmissionDetails: noOp,
@@ -149,7 +152,7 @@ export default class GroupValidation extends React.Component {
               viewingPreviousExperiment={false}
               previousExperimentViewed={{}}
               functions={functions}
-              compileWarnings={[]}
+              compileWarnings={this.state.compileWarnings}
               scrollToCurrentStep={noOp}
             />
           </section>

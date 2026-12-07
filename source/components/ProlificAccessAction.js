@@ -1,11 +1,4 @@
-import React, {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import React, { useId, useLayoutEffect, useRef, useState } from "react";
 
 async function accessRequest(endpoint, token, body, signal) {
   const response = await fetch(`/.netlify/functions/${endpoint}`, {
@@ -42,6 +35,7 @@ export async function checkProlificGroupAccess(
     !result ||
     ![
       "member",
+      "authenticated",
       "outside",
       "disabled",
       "nonmember",
@@ -49,9 +43,10 @@ export async function checkProlificGroupAccess(
       "unavailable",
     ].includes(result.status) ||
     (result.projectId !== undefined && result.projectId !== projectId) ||
+    (result.status === "authenticated" && projectId !== undefined) ||
     (result.status === "nonmember" &&
-      (result.projectId !== projectId ||
-        typeof result.ownerEmail !== "string" ||
+      result.projectId !== undefined &&
+      (typeof result.ownerEmail !== "string" ||
         typeof result.requesterEmail !== "string"))
   ) {
     throw new Error("Prolific access is unavailable");
@@ -178,70 +173,13 @@ function ProlificAccessDialog({ access, token, close, recheck }) {
   );
 }
 
-export function ProlificAccessAction({
-  user,
-  repositoryId,
-  projectId,
-  token,
-  studyState,
-  readStudyId,
-  openStudy,
-  children,
-}) {
-  const [attempt, setAttempt] = useState(0);
-  const [lookup, setLookup] = useState(null);
-  const [dialogContext, setDialogContext] = useState(null);
-  const context = useMemo(
-    () => ({ repositoryId, projectId, token, attempt, user }),
-    [repositoryId, projectId, token, attempt, user],
-  );
-
-  useEffect(() => {
-    if (!context.projectId) return;
-    const controller = new AbortController();
-    const check = async () => {
-      try {
-        const studyId = await readStudyId(context.user, context.repositoryId);
-        if (controller.signal.aborted) return;
-        const result = studyId
-          ? { status: "existing", studyId }
-          : await checkProlificGroupAccess(
-              context.token,
-              context.projectId,
-              controller.signal,
-            );
-        if (!controller.signal.aborted) setLookup({ context, result });
-      } catch {
-        if (!controller.signal.aborted) {
-          setLookup({ context, result: { status: "unavailable" } });
-        }
-      }
-    };
-    void check();
-    return () => controller.abort();
-  }, [context, readStudyId]);
-
-  if (studyState !== "idle" || !projectId) return children;
-
-  const access = lookup?.context === context ? lookup.result : null;
-  if (!access) return <span role="status">Checking Prolific access…</span>;
-  if (["member", "outside", "disabled"].includes(access.status))
-    return children;
-  if (access.status === "existing") {
-    return (
-      <button
-        className="button-green button-large-font"
-        onClick={() => openStudy(access.studyId)}
-      >
-        Open Prolific study
-      </button>
-    );
-  }
-
-  const recheck = () => {
-    setDialogContext(null);
-    setAttempt((previous) => previous + 1);
-  };
+export function ProlificAccessAction({ access, token, recheck, children }) {
+  const [dialogAccess, setDialogAccess] = useState(null);
+  if (!access || access.status === "unavailable") return null;
+  if (access.status === "member") return children;
+  if (access.status !== "nonmember" && access.status !== "invalid_token")
+    return null;
+  const projectId = access.projectId;
   const canRequest =
     access.status === "nonmember" &&
     access.projectId === projectId &&
@@ -253,7 +191,7 @@ export function ProlificAccessAction({
       {canRequest ? (
         <button
           className="button-green button-large-font"
-          onClick={() => setDialogContext(context)}
+          onClick={() => setDialogAccess(access)}
         >
           Request project access to create Prolific study
         </button>
@@ -261,18 +199,21 @@ export function ProlificAccessAction({
         <span role="status">
           {access.status === "invalid_token"
             ? "Update your Prolific API token in EasyEyes and recheck access."
-            : "EasyEyes couldn’t check Prolific access."}
+            : "Ask the Prolific project owner to grant access, then recheck."}
         </span>
       )}
       <button className="button-grey button-small" onClick={recheck}>
         Recheck Prolific access
       </button>
-      {canRequest && dialogContext === context && (
+      {canRequest && dialogAccess === access && (
         <ProlificAccessDialog
           access={access}
           token={token}
-          close={() => setDialogContext(null)}
-          recheck={recheck}
+          close={() => setDialogAccess(null)}
+          recheck={() => {
+            setDialogAccess(null);
+            recheck();
+          }}
         />
       )}
     </div>

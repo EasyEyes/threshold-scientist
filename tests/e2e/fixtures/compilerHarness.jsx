@@ -1,9 +1,12 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import Running from "../../../source/Running";
+import { getProlificStudySubmissions } from "../../../source/components/prolificIntegration";
 
 const studyConfig = (title, url) => ({
   titleOfStudy: title,
+  participantRecruitmentServiceName: "Prolific",
+  prolificSettingsValidated: true,
   descriptionOfStudy: `${title} description`,
   _online1InternalName: title,
   experimentUrl: url,
@@ -74,6 +77,7 @@ const studies = {
 };
 
 window.__EASYEYES_E2E__ = {
+  resultDownloads: [],
   repositories: Object.fromEntries(
     Object.values(studies).map((study) => [
       study.id,
@@ -85,16 +89,11 @@ window.__EASYEYES_E2E__ = {
 class RunningFixture extends Running {
   componentDidMount() {
     this.focusDiagnostics();
+    void this.refreshProlificAccess();
   }
   componentDidUpdate(prevProps) {
-    if (this.props.activeExperiment !== prevProps.activeExperiment) {
-      this.setState({
-        completionCode: undefined,
-        prolificStudyState: "idle",
-        preparedProlificStudyId: null,
-        pavloviaIsReady: this.props.experimentStatus === "RUNNING",
-      });
-    }
+    if (this.props.prolificToken !== prevProps.prolificToken)
+      void this.refreshProlificAccess();
   }
 }
 
@@ -102,7 +101,14 @@ const noOp = () => {};
 const functions = {
   handleSetActivateExperiment: noOp,
   handleUpdateUser: noOp,
-  getProlificStudySubmissionDetails: noOp,
+  getProlificStudySubmissionDetails: (
+    _user,
+    token,
+    _repoId,
+    studyId,
+    _current,
+    study,
+  ) => getProlificStudySubmissions(token, studyId, study),
 };
 
 function CompilerHarness() {

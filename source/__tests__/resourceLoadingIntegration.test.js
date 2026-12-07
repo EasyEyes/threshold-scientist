@@ -14,7 +14,7 @@ import {
   settledResourceCatalog,
 } from "../../threshold/preprocess/resourceCatalog";
 import { checkFontPresence } from "../../threshold/preprocess/experimentFileChecks";
-import { getProlificParticipantGroups } from "../../threshold/preprocess/prolificMetadata";
+import { getProlificParticipantGroups } from "../components/prolificMetadata";
 
 const jsonResponse = (data, { status = 200, headers = {} } = {}) => ({
   status,

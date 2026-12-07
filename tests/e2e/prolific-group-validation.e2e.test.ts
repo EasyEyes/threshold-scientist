@@ -19,17 +19,19 @@ const unsortedSource =
     resolve(__dirname, "../../threshold/examples/tables/minimalExperiment.csv"),
     "utf8",
   ).replace(/\r\n/g, "\n") +
-  `\n_prolific1ProjectID,workspace-e2e\n_prolific2CompletionPathAddToGroup,testGroup\n_prolific2AbortedAddToGroup,testGroup\n_online1Title,Group study\n_online2Participants,20\n_online2Minutes,15\n_online2Pay,2\n_online2PayPerHour,8\n`;
-const source = unsortedSource
-  .replace(/^\uFEFF/, "")
-  .split("\n")
-  .filter(Boolean)
-  .sort((a, b) => {
-    const left = a.split(",")[0].toLowerCase();
-    const right = b.split(",")[0].toLowerCase();
-    return left < right ? -1 : left > right ? 1 : 0;
-  })
-  .join("\n");
+  `\n_prolific1ProjectID,workspace-e2e\n_prolific2CompletionPathAddToGroup,testGroup\n_prolific2AbortedAddToGroup,testGroup\n_online1RecruitmentService,Prolific\n_online1Title,Group study\n_online2Participants,20\n_online2Minutes,15\n_online2Pay,2\n_online2PayPerHour,8\n`;
+const sortSource = (csv: string) =>
+  csv
+    .replace(/^\uFEFF/, "")
+    .split("\n")
+    .filter(Boolean)
+    .sort((a, b) => {
+      const left = a.split(",")[0].toLowerCase();
+      const right = b.split(",")[0].toLowerCase();
+      return left < right ? -1 : left > right ? 1 : 0;
+    })
+    .join("\n");
+const source = sortSource(unsortedSource);
 let unexpectedBrowserErrors: string[] = [];
 test.afterEach(() => expect(unexpectedBrowserErrors).toEqual([]));
 async function setup(page: Page) {
@@ -133,7 +135,7 @@ test("G1 actual Table preprocessing and upload handoff reuse both group IDs for 
       });
     },
   );
-  await page.route("**/.netlify/functions/prolific/studies/", (route) => {
+  await page.route("**/.netlify/functions/prolific/studies/*", (route) => {
     payload = route.request().postDataJSON();
     return route.fulfill({
       json: { id: "created-group-study", status: "UNPUBLISHED" },
@@ -171,7 +173,7 @@ test("G1 actual Table preprocessing and upload handoff reuse both group IDs for 
   expect(saved).not.toContain("validated-group");
 });
 
-test("G2 nonmember compilation stops before group reads and opens existing access controls", async ({
+test("U04 nonmember compilation uploads without group reads and shows the request action", async ({
   page,
 }) => {
   await setup(page);
@@ -194,20 +196,23 @@ test("G2 nonmember compilation stops before group reads and opens existing acces
     },
   );
   await compile(page);
+  await page
+    .getByRole("button", { name: "Complete fixture upload and activation" })
+    .click();
   await expect(
     page.getByRole("button", {
       name: "Request project access to create Prolific study",
     }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", {
-      name: "Complete fixture upload and activation",
-    }),
-  ).toHaveCount(0);
+    page
+      .getByTestId("running-actions")
+      .getByText(/skipped Prolific validation/),
+  ).toBeVisible();
   expect(reads).toBe(0);
 });
 
-test("G14 rejected group lookup blocks compilation with safe HTTP 400 guidance", async ({
+test("U06 rejected group lookup warns and leaves the compile usable", async ({
   page,
 }) => {
   await setup(page);
@@ -220,14 +225,14 @@ test("G14 rejected group lookup blocks compilation with safe HTTP 400 guidance",
       }),
   );
   await compile(page);
+  await page
+    .getByRole("button", { name: "Complete fixture upload and activation" })
+    .click();
   await expect(
-    page.getByText(/Prolific rejected the group lookup/).first(),
+    page
+      .getByTestId("running-actions")
+      .getByText(/Prolific is temporarily unavailable/),
   ).toBeVisible();
-  await expect(
-    page.getByRole("button", {
-      name: "Complete fixture upload and activation",
-    }),
-  ).toHaveCount(0);
 });
 
 test("G8 account replacement during group lookup cannot publish compile success", async ({
@@ -300,6 +305,9 @@ test("G3 request submission and recheck require confirmed membership and an expl
   await compile(page);
   await expect(page.getByTestId("settled-compiles")).toHaveText("1");
   await page
+    .getByRole("button", { name: "Complete fixture upload and activation" })
+    .click();
+  await page
     .getByRole("button", {
       name: "Request project access to create Prolific study",
     })
@@ -327,7 +335,7 @@ test("G3 request submission and recheck require confirmed membership and an expl
   await page.getByRole("button", { name: "Recheck Prolific access" }).click();
   await expect(
     page.getByText(
-      "Prolific access is available. Select the spreadsheet again to compile.",
+      "Recompile the study to validate its Prolific settings before creating a draft.",
     ),
   ).toBeVisible();
   expect(groupReads).toBe(0);
@@ -376,7 +384,7 @@ test("G6/G8 replacing input while groups are pending preserves the new compiled 
       }
     },
   );
-  await page.route("**/.netlify/functions/prolific/studies/", (route) => {
+  await page.route("**/.netlify/functions/prolific/studies/*", (route) => {
     payload = route.request().postDataJSON();
     return route.fulfill({
       json: { id: "fresh-draft", status: "UNPUBLISHED" },
@@ -431,4 +439,63 @@ test("G6/G8 replacing input while groups are pending preserves the new compiled 
   } finally {
     release();
   }
+});
+
+test("U01 alias-only source stays inactive despite a saved token and authored groups", async ({
+  page,
+}) => {
+  await setup(page);
+  const calls: string[] = [];
+  await page.route("**/.netlify/functions/prolific**", (route) => {
+    calls.push(route.request().url());
+    return route.abort();
+  });
+  await compile(
+    page,
+    sortSource(
+      source.replace(
+        "_online1RecruitmentService,Prolific",
+        "_participantRecruitmentService,Prolific",
+      ),
+    ),
+  );
+  await page
+    .getByRole("button", { name: "Complete fixture upload and activation" })
+    .click();
+  const running = page.getByTestId("running-actions");
+  await expect(running.getByText(/skipped Prolific settings/)).toBeVisible();
+  await expect(
+    running.getByRole("button", { name: "Run", exact: true }),
+  ).toBeEnabled();
+  await expect(
+    running.getByRole("button", { name: /Create Prolific study/ }),
+  ).toHaveCount(0);
+  expect(calls).toEqual([]);
+});
+
+test("U02 a rejected token shows recovery and blocks upload before group lookup", async ({
+  page,
+}) => {
+  const browserErrors = await setup(page);
+  let groups = 0;
+  await page.route("**/.netlify/functions/prolific-access", (route) =>
+    route.fulfill({ status: 401, json: { status: "invalid_token" } }),
+  );
+  await page.route(
+    "**/.netlify/functions/prolific/participant-groups/**",
+    (route) => {
+      groups++;
+      return route.abort();
+    },
+  );
+  await compile(page);
+  await expect(page.getByText(/Select Change Prolific token/)).toBeVisible();
+  await expect(
+    page.getByRole("button", {
+      name: "Complete fixture upload and activation",
+    }),
+  ).toHaveCount(0);
+  expect(groups).toBe(0);
+  expect(browserErrors.every((message) => message.includes("401"))).toBe(true);
+  browserErrors.length = 0;
 });

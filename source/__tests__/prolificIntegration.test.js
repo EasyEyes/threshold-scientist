@@ -1,7 +1,7 @@
 import {
   resolveProlificParticipantGroups,
   setProlificGroupResolution,
-} from "../../threshold/preprocess/prolificMetadata";
+} from "../components/prolificMetadata";
 import {
   prolificCreateDraft,
   getProlificAccount,
@@ -657,7 +657,7 @@ describe("Prolific Integration - New Parameters", () => {
     });
     global.fetch.mockImplementation(async (url) => {
       if (url.includes("prolific-access"))
-        return { ok: true, json: async () => ({ status: "disabled" }) };
+        return { ok: true, json: async () => ({ status: "member" }) };
       if (url.includes("participant-groups"))
         return {
           ok: true,
@@ -709,7 +709,7 @@ describe("Prolific Integration - New Parameters", () => {
     config._prolific2CompletionPathAddToGroup = "testGroup";
     global.fetch.mockImplementation(async (url) => {
       if (url.includes("prolific-access"))
-        return { ok: true, json: async () => ({ status: "disabled" }) };
+        return { ok: true, json: async () => ({ status: "member" }) };
       if (url.includes("participant-groups"))
         return {
           ok: true,

@@ -1,3 +1,8 @@
+import { getProlificToken } from "./components/prolificToken";
+import {
+  getProlificStudyConfig,
+  getRecruitmentServiceConfig,
+} from "./components/prolificPersistence";
 import React, { Component, Suspense } from "react";
 import { set, ref, get } from "firebase/database";
 import Swal from "sweetalert2";
@@ -36,11 +41,8 @@ import {
   getCompatibilityRequirementsForProject,
   getExperimentStatus,
   getOriginalFileNameForProject,
-  getRecruitmentServiceConfig,
   getDurationForProject,
   getLanguageInfoForProject,
-  getProlificStudyConfig,
-  getProlificStudyId,
   copyUser,
   getCommonResourcesNames,
   fetchPhraseFileFromResources,
@@ -71,7 +73,7 @@ import {
   clearProlificGroupResolution,
   getProlificGroupResolution,
   setProlificGroupResolution,
-} from "../threshold/preprocess/prolificMetadata";
+} from "./components/prolificMetadata";
 
 import { getCompatibilityRequirements } from "../threshold/components/compatibilityCheck";
 import { compatibilityRequirements } from "../threshold/preprocess/global";
@@ -200,6 +202,8 @@ export default class App extends Component {
         this.handleArchivedExperimentBool.bind(this),
       handleZipArchive: this.handleZipArchive.bind(this),
       handleSetExperimentDuration: this.handleSetExperimentDuration.bind(this),
+      clearProlificStudyStatus: () =>
+        this.setState({ prolificStudyStatus: "" }),
       getProlificStudySubmissionDetails:
         this.getProlificStudySubmissionDetails.bind(this),
       handleSetProjectList: this.handleSetProjectList.bind(this),
@@ -321,6 +325,9 @@ export default class App extends Component {
   }
 
   async handleSetActivateExperiment(activeExperiment) {
+    const selection = (this.studySelection ?? 0) + 1;
+    this.studySelection = selection;
+    this.setState({ prolificStudyStatus: "" });
     activeExperiment = activeExperiment || "new";
     if (activeExperiment === "REFRESH") {
       this.setState({ activeExperiment: "new" });
@@ -415,7 +422,7 @@ export default class App extends Component {
           if (!repositoryIsEmpty) {
             previousRecruitmentInformation = normalizeRecruitmentInformation(
               await retrieveMetadata("recruitment-requested", () =>
-                getRecruitmentServiceConfig(user, activeExperiment.name),
+                getRecruitmentServiceConfig(activeExperiment.id),
               ),
             );
             previousProlificConfig = await retrieveMetadata(
@@ -431,6 +438,7 @@ export default class App extends Component {
           Swal.close();
         },
       });
+      if (this.studySelection !== selection) return;
       this.setState({
         activeExperiment: activeExperiment,
         previousExperimentViewed: {
@@ -503,6 +511,8 @@ export default class App extends Component {
   /* -------------------------------------------------------------------------- */
 
   handleReset() {
+    this.studySelection = (this.studySelection ?? 0) + 1;
+    this.prolificAccountRequest = (this.prolificAccountRequest ?? 0) + 1;
     this.setState({
       currentStep: "login",
       completedSteps: [],
@@ -587,6 +597,8 @@ export default class App extends Component {
   }
 
   componentWillUnmount() {
+    this.prolificAccountRequest = (this.prolificAccountRequest ?? 0) + 1;
+    this.studySelection = (this.studySelection ?? 0) + 1;
     this.cancelResourceRetry();
   }
 
@@ -613,6 +625,13 @@ export default class App extends Component {
       oldUser?.id !== newUser?.id ||
       oldUser?.username !== newUser?.username
     ) {
+      this.prolificAccountRequest = (this.prolificAccountRequest ?? 0) + 1;
+      this.studySelection = (this.studySelection ?? 0) + 1;
+      this.setState({
+        prolificToken: null,
+        prolificAccount: undefined,
+        prolificStudyStatus: "",
+      });
       for (const experiment of [
         oldUser?.currentExperiment,
         newUser?.currentExperiment,
@@ -636,7 +655,7 @@ export default class App extends Component {
       user: user,
       accessToken: accessToken,
       prolificToken: prolificToken || null,
-      prolificAccount: null, // Load asynchronously via handleUpdateProlificToken
+      prolificAccount: undefined,
       resourceCatalog: loadingResourceCatalog(),
       ...this.nextStepStatus("table"),
     });
@@ -644,8 +663,18 @@ export default class App extends Component {
     // Load resources in background and update when ready
     this.handleResourcesLoaded(resources, user);
 
-    // Note: Prolific account loading is handled by handleUpdateProlificToken
-    // when the prolificTokenPromise resolves in Login.js
+    const request = (this.prolificAccountRequest ?? 0) + 1;
+    this.prolificAccountRequest = request;
+    if (!prolificToken) {
+      Promise.resolve(resources)
+        .catch(() => undefined)
+        .then(() => getProlificToken(user))
+        .then((token) => {
+          if (this.prolificAccountRequest === request)
+            this.setState({ prolificToken: token || null });
+        })
+        .catch(() => undefined);
+    }
   }
 
   handleRetryResources() {
@@ -722,7 +751,11 @@ export default class App extends Component {
     ]) {
       if (experiment) clearProlificGroupResolution(experiment);
     }
-    this.setState({ prolificToken, prolificAccount: null });
+    this.setState({
+      prolificToken,
+      prolificAccount: null,
+      prolificStudyStatus: "",
+    });
     if (!prolificToken) return;
     try {
       const account = await getProlificAccount(prolificToken);
@@ -736,13 +769,27 @@ export default class App extends Component {
     }
   }
 
-  async getProlificStudySubmissionDetails(user, prolificToken, repoId) {
-    const prolificStudyId = await getProlificStudyId(user, repoId);
+  async getProlificStudySubmissionDetails(
+    user,
+    prolificToken,
+    repoId,
+    studyId,
+    isCurrent,
+    study,
+  ) {
+    if (!isCurrent() || !studyId) return;
     const submissionDetails = await getProlificStudySubmissions(
       prolificToken,
-      prolificStudyId,
+      studyId,
+      study,
     );
-    this.setState({ prolificStudyStatus: submissionDetails });
+    if (
+      isCurrent() &&
+      this.state.user === user &&
+      this.state.activeExperiment?.id === repoId &&
+      this.state.prolificToken === prolificToken
+    )
+      this.setState({ prolificStudyStatus: submissionDetails });
   }
 
   async getprofileStatement() {
@@ -857,6 +904,7 @@ export default class App extends Component {
   }
 
   handleGetNewRepo(newRepo, experimentUrl, serviceUrl) {
+    this.studySelection = (this.studySelection ?? 0) + 1;
     // end of 'upload'
     // Mutate directly to preserve User class prototype (spread operator loses it)
     const updatedUser = this.state.user;
@@ -868,7 +916,11 @@ export default class App extends Component {
     };
     const currentProlificConfig = createProlificStudyConfig(
       updatedUser.currentExperiment,
-      { experimentUrl: createProlificExperimentUrl(experimentUrl) },
+      {
+        experimentUrl: createProlificExperimentUrl(experimentUrl),
+        prolificValidationUnavailable:
+          updatedUser.currentExperiment.prolificValidationUnavailable,
+      },
     );
     const resolution = getProlificGroupResolution(
       previousExperiment,

@@ -1,7 +1,7 @@
 import { parsePhraseFile } from "../components/parsePhraseFile";
-import * as XLSX from "xlsx";
+import * as XLSX from "../../threshold/node_modules/xlsx";
 
-jest.mock("xlsx", () => ({
+jest.mock("../../threshold/node_modules/xlsx", () => ({
   read: jest.fn(),
   utils: { sheet_to_json: jest.fn() },
 }));

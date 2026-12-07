@@ -1918,10 +1918,10 @@ describe("Table Prolific access before dependent validation", () => {
     glossary.fetchGlossaryData.mockResolvedValue(mockGlossaryData);
   });
 
-  it("blocks a mounted nonmember compile and offers the existing request workflow", async () => {
+  it("passes a nonmember warning to preprocessing without dependent requests", async () => {
     const props = makeProps({ prolificToken: "scientist" });
     const ref = React.createRef();
-    const { findByRole } = render(<Table ref={ref} {...props} />);
+    render(<Table ref={ref} {...props} />);
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -1934,17 +1934,17 @@ describe("Table Prolific access before dependent validation", () => {
     preprocessExperimentFile.mockImplementationOnce(
       async (_file, _user, _errors, resources) => {
         await expect(
-          resources.beforeProlificGroupLookup({
+          resources.validateProlific({
+            service: "Prolific",
             projectId: "selected",
-            token: "scientist",
           }),
-        ).rejects.toThrow("Request Prolific project access");
+        ).resolves.toMatchObject({
+          eligible: false,
+          alerts: [{ kind: "warning" }],
+        });
       },
     );
     await ref.current.handleTable(new File(["a,b"], "groups.csv"));
-    expect(
-      await findByRole("button", { name: /Request project access/ }),
-    ).toBeVisible();
     expect(
       global.fetch.mock.calls.every(([url]) =>
         url.endsWith("/prolific-access"),
@@ -1970,13 +1970,12 @@ describe("Table Prolific access before dependent validation", () => {
     });
     preprocessExperimentFile.mockImplementationOnce(
       async (_file, _user, _errors, resources) => {
-        const pending = resources.beforeProlificGroupLookup({
+        const pending = resources.validateProlific({
+          service: "Prolific",
           projectId: "selected",
-          token: "scientist",
         });
         entered();
-        await expect(pending).rejects.toThrow("replaced");
-        expect(resources.isProlificContextCurrent()).toBe(false);
+        await expect(pending).resolves.toMatchObject({ eligible: false });
       },
     );
     const compiling = ref.current.handleTable(new File(["a,b"], "groups.csv"));

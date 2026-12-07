@@ -36,6 +36,21 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/.netlify/functions/prolific-access", (route) =>
     route.fulfill({ json: { status: "member" } }),
   );
+  await page.route(
+    "**/.netlify/functions/prolific/studies/existing-123/",
+    (route) =>
+      route.fulfill({
+        json: {
+          id: "existing-123",
+          project: "workspace-e2e",
+          status: "UNPUBLISHED",
+        },
+      }),
+  );
+  await page.route(
+    "**/.netlify/functions/prolific/studies/existing-123/submissions/",
+    (route) => route.fulfill({ json: { results: [] } }),
+  );
   await page.goto("/compiler/");
 });
 
@@ -49,15 +64,18 @@ test("newly compiled study shows stable, preparing, and ready states", async ({
   let releaseDraft!: () => void;
   const release = new Promise<void>((resolve) => (releaseDraft = resolve));
   let draftPayload: Record<string, unknown> | undefined;
-  await page.route("**/.netlify/functions/prolific/studies/", async (route) => {
-    draftPayload = route.request().postDataJSON();
-    await release;
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ id: "new-study-123", status: "UNPUBLISHED" }),
-    });
-  });
+  await page.route(
+    "**/.netlify/functions/prolific/studies/*",
+    async (route) => {
+      draftPayload = route.request().postDataJSON();
+      await release;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ id: "new-study-123", status: "UNPUBLISHED" }),
+      });
+    },
+  );
 
   await expectRunnableActions(page);
   await expect(actionArea(page)).toHaveScreenshot("runnable-create.png");
@@ -91,7 +109,7 @@ test("reopening a study with an ID opens it without creating a draft", async ({
   page,
 }) => {
   let posts = 0;
-  await page.route("**/.netlify/functions/prolific/studies/", (route) => {
+  await page.route("**/.netlify/functions/prolific/studies/*", (route) => {
     posts += 1;
     return route.abort();
   });
@@ -111,14 +129,17 @@ test("reopening without an ID uses the selected repository config", async ({
   page,
 }) => {
   let payload: Record<string, unknown> | undefined;
-  await page.route("**/.netlify/functions/prolific/studies/", async (route) => {
-    payload = route.request().postDataJSON();
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ id: "study-b-123", status: "UNPUBLISHED" }),
-    });
-  });
+  await page.route(
+    "**/.netlify/functions/prolific/studies/*",
+    async (route) => {
+      payload = route.request().postDataJSON();
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ id: "study-b-123", status: "UNPUBLISHED" }),
+      });
+    },
+  );
   await selectStudy(page, "Study without ID");
   await expectRunnableActions(page);
   const popupPromise = page.waitForEvent("popup");
@@ -172,7 +193,7 @@ test("a follow-up study creates a draft only after the previous study is found",
         },
       }),
   );
-  await page.route("**/.netlify/functions/prolific/studies/", (route) => {
+  await page.route("**/.netlify/functions/prolific/studies/*", (route) => {
     draftPayloads.push(route.request().postDataJSON());
     return route.fulfill({
       json: { status: "UNPUBLISHED", id: "follow-up-123" },
@@ -224,7 +245,7 @@ test("a draft server error tells the scientist to check Prolific before retrying
     /^Failed to load resource: the server responded with a status of 500/,
   );
   let posts = 0;
-  await page.route("**/.netlify/functions/prolific/studies/", (route) => {
+  await page.route("**/.netlify/functions/prolific/studies/*", (route) => {
     posts++;
     return route.fulfill({
       status: 500,
@@ -250,28 +271,21 @@ test("a draft server error tells the scientist to check Prolific before retrying
   await expect(create).toBeEnabled();
 });
 
-test("legacy study reports unavailable settings without mutation", async ({
+test("U09 legacy study without metadata preserves Run and cannot create a draft", async ({
   page,
 }) => {
-  expectedBrowserErrors.push(
-    /^Prolific study creation Error: Prolific study settings unavailable\./,
-  );
   let posts = 0;
-  await page.route("**/.netlify/functions/prolific/studies/", (route) => {
+  await page.route("**/.netlify/functions/prolific/studies/*", (route) => {
     posts += 1;
     return route.abort();
   });
   await selectStudy(page, "Legacy study");
-  await expectRunnableActions(page);
-  const popupPromise = page.waitForEvent("popup");
-  await page
-    .getByRole("button", { name: "Create Prolific study to run online" })
-    .click();
-  const popup = await popupPromise;
-  await expect.poll(() => popup.isClosed()).toBe(true);
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("Prolific study settings unavailable");
-  await expect(dialog).toHaveScreenshot("legacy-settings-unavailable.png");
+  await expect(
+    page.getByRole("button", { name: "Run", exact: true }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: /Create Prolific study/ }),
+  ).toHaveCount(0);
   expect(posts).toBe(0);
   expect((await repositoryState(page, "legacy")).commits).toHaveLength(0);
 });
@@ -347,50 +361,39 @@ test("A2, A6–A8: requests access, retries with its note, and rechecks membersh
   expect(submits).toBe(2);
 });
 
-test("A3–A5: pending and unavailable checks preserve Run and ignore a previous study", async ({
+test("U05 and U08: unavailable and late access preserve Pavlovia actions", async ({
   page,
 }) => {
   let release!: () => void;
   const pending = new Promise<void>((resolve) => (release = resolve));
   let started!: () => void;
   const requestStarted = new Promise<void>((resolve) => (started = resolve));
-  await expectRunnableActions(page);
-  await page.route("**/.netlify/functions/prolific-access", async (route) => {
-    started();
-    await pending;
-    await route.fulfill({ json: { status: "unavailable" } });
-  });
+  await page.route(
+    "**/.netlify/functions/prolific-access",
+    async (route) => {
+      started();
+      await pending;
+      await route.fulfill({ json: { status: "unavailable" } }).catch(() => {});
+    },
+    { times: 1 },
+  );
   await selectStudy(page, "Study without ID");
   await requestStarted;
-  await expect(page.getByText("Checking Prolific access…")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Run", exact: true }),
   ).toBeEnabled();
   await expect(
     page.getByRole("button", { name: "Download results" }),
   ).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: /Create Prolific/ }),
+  ).toHaveCount(0);
 
   await selectStudy(page, "Study with existing ID");
   release();
   await expect(
     page.getByRole("button", { name: "Open Prolific study" }),
   ).toBeVisible();
-  await expect(
-    page.getByText("EasyEyes couldn’t check Prolific access."),
-  ).toHaveCount(0);
-
-  await selectStudy(page, "Study without ID");
-  await expect(
-    page.getByText("EasyEyes couldn’t check Prolific access."),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Run", exact: true }),
-  ).toBeEnabled();
-  await page.route("**/.netlify/functions/prolific-access", (route) =>
-    route.fulfill({ json: { status: "outside" } }),
-  );
-  await page.getByRole("button", { name: "Recheck Prolific access" }).click();
-  await expectRunnableActions(page);
 });
 
 test("A5: closing a sending dialog ignores a late access response", async ({
@@ -546,7 +549,7 @@ test("A7: a lost submission response reports unconfirmed delivery", async ({
   await expect(send).toHaveCount(0);
 });
 
-test("A3: rejected tokens offer recovery and disabled access preserves Create", async ({
+test("A3: rejected tokens offer recovery and disabled access hides Create", async ({
   page,
 }) => {
   await page.route("**/.netlify/functions/prolific-access", (route) =>
@@ -571,7 +574,9 @@ test("A3: rejected tokens offer recovery and disabled access preserves Create", 
     route.fulfill({ json: { status: "disabled" } }),
   );
   await page.getByRole("button", { name: "Recheck Prolific access" }).click();
-  await expectRunnableActions(page);
+  await expect(
+    page.getByRole("button", { name: /Create Prolific/ }),
+  ).toHaveCount(0);
 });
 
 test("A8: membership granted before submission refreshes Create", async ({
@@ -606,4 +611,111 @@ test("A8: membership granted before submission refreshes Create", async ({
     .click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expectRunnableActions(page);
+});
+
+test("U08 and U14: a confirmed draft persists to the initiating repository after switching studies", async ({
+  page,
+}) => {
+  let release!: () => void;
+  const paused = new Promise<void>((resolve) => (release = resolve));
+  let started!: () => void;
+  const submitted = new Promise<void>((resolve) => (started = resolve));
+  let posts = 0;
+  await page.route(
+    "**/.netlify/functions/prolific/studies/*",
+    async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      posts++;
+      started();
+      await paused;
+      await route.fulfill({
+        json: { id: "initiating-draft", status: "UNPUBLISHED" },
+      });
+    },
+  );
+  await expectRunnableActions(page);
+  const create = page.getByRole("button", {
+    name: "Create Prolific study to run online",
+  });
+  await create.click();
+  await submitted;
+  await expect(
+    page.getByRole("button", { name: "Preparing Prolific study…" }),
+  ).toBeDisabled();
+  await selectStudy(page, "Study without ID");
+  await expectRunnableActions(page);
+  release();
+
+  await expect
+    .poll(
+      async () =>
+        (await repositoryState(page, "newlyCompiled")).files[
+          "ProlificStudyId.txt"
+        ],
+    )
+    .toBe("initiating-draft");
+  expect(
+    (await repositoryState(page, "missing")).files["ProlificStudyId.txt"],
+  ).toBeUndefined();
+  expect(posts).toBe(1);
+});
+
+test("U11 downloads Pavlovia results with eligible enrichment and drops late Prolific data after token replacement", async ({
+  page,
+}) => {
+  let submissions = 0;
+  await page.route(
+    "**/.netlify/functions/prolific/studies/existing-123/submissions/",
+    (route) => {
+      submissions++;
+      return route.fulfill({ json: { results: [] } });
+    },
+  );
+  let exports = 0;
+  let release!: () => void;
+  const delayedExport = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    "**/.netlify/functions/prolific/studies/existing-123/export/",
+    async (route) => {
+      exports++;
+      if (exports === 2) await delayedExport;
+      await route.fulfill({ body: "participant_id,age\na,22" });
+    },
+  );
+  await selectStudy(page, "Study with existing ID");
+  await expect(
+    page.getByRole("button", { name: "Open Prolific study" }),
+  ).toBeVisible();
+  const download = page.getByRole("button", { name: "Download results" });
+  await download.click();
+  const downloads = () =>
+    page.evaluate(() => window.__EASYEYES_E2E__.resultDownloads);
+  await expect.poll(async () => (await downloads()).length).toBe(1);
+  expect(Object.keys((await downloads())[0].files)).toContain(
+    "participant.results.csv",
+  );
+  expect(Object.keys((await downloads())[0].files)).toContain(
+    "Study with existing ID.prolific.csv",
+  );
+
+  await download.click();
+  await expect.poll(() => exports).toBe(2);
+  await page.route("**/.netlify/functions/prolific-access", (route) =>
+    route.fulfill({ json: { status: "unavailable" } }),
+  );
+  await page.evaluate(() =>
+    window.__EASYEYES_E2E__.setProlificToken("replacement-token"),
+  );
+  await expect(
+    page.getByRole("button", { name: "Open Prolific study" }),
+  ).toHaveCount(0);
+  release();
+  await expect.poll(async () => (await downloads()).length).toBe(2);
+  await download.click();
+  await expect.poll(async () => (await downloads()).length).toBe(3);
+  expect(
+    (await downloads()).slice(1).map((result) => Object.keys(result.files)),
+  ).toEqual([["participant.results.csv"], ["participant.results.csv"]]);
+  expect(submissions).toBe(1);
+  expect(exports).toBe(2);
 });

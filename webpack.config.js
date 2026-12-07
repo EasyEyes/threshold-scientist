@@ -326,6 +326,10 @@ module.exports = (env) => {
             __dirname,
             "tests/e2e/fixtures/gitlabBoundary.js",
           ),
+          "./components/prolificPersistence": path.resolve(
+            __dirname,
+            "tests/e2e/fixtures/gitlabBoundary.js",
+          ),
           "./components/firebase": path.resolve(
             __dirname,
             "tests/e2e/fixtures/firebaseBoundary.js",

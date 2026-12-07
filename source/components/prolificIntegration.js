@@ -27,7 +27,7 @@ import {
   getProlificGroupResolution,
   setProlificGroupResolution,
   resolveProlificParticipantGroups,
-} from "../../threshold/preprocess/prolificMetadata";
+} from "./prolificMetadata";
 import { checkProlificGroupAccess } from "./ProlificAccessAction";
 
 const prolificStudySubmissionStatus = {
@@ -416,13 +416,17 @@ export const prolificCreateDraft = async (
   abortedCompletionCode,
   token,
   isCurrentContext = () => true,
+  beforeDraftWrite,
 ) => {
   // Accept the former User-shaped argument temporarily for callers outside this
   // package. Running passes the selected study's immutable config directly.
   const prolificConfig =
     prolificConfigInput?.currentExperiment ?? prolificConfigInput ?? {};
   // const prolificStudyDraftApiUrl = "https://api.prolific.com/api/v1/studies/";
-  const prolificStudyDraftApiUrl = "/.netlify/functions/prolific/studies/";
+  const project = prolificConfig.prolificWorkspaceProjectId;
+  const prolificStudyDraftApiUrl =
+    "/.netlify/functions/prolific/studies/" +
+    (beforeDraftWrite ? `?project_id=${encodeURIComponent(project)}` : "");
   const hours =
     parseFloat(prolificConfig._participantDurationMinutes / 60) || 0;
   const pay = parseFloat(prolificConfig._online2Pay) || 0;
@@ -601,7 +605,7 @@ export const prolificCreateDraft = async (
         prolificConfig.prolificWorkspaceProjectId,
       );
       assertCurrent();
-      if (!["member", "outside", "disabled"].includes(access.status)) {
+      if (access.status !== "member") {
         throw new Error(
           access.status === "invalid_token"
             ? "Update your Prolific API token and retry."
@@ -767,6 +771,7 @@ export const prolificCreateDraft = async (
   };
 
   assertCurrent();
+  beforeDraftWrite?.();
   let response;
   try {
     response = await fetch(prolificStudyDraftApiUrl, {
@@ -815,31 +820,37 @@ export const prolificCreateDraft = async (
     )
       ? await getProlificAccount(token)
       : null;
-    throw prolificStudyCreationError(
-      result,
-      response.status,
-      payload.project,
-      typeof account?.email === "string" ? account.email : undefined,
+    throw Object.assign(
+      prolificStudyCreationError(
+        result,
+        response.status,
+        payload.project,
+        typeof account?.email === "string" ? account.email : undefined,
+      ),
+      { draftRejected: response.status >= 400 && response.status < 500 },
     );
   }
 
   return result;
 };
 
-const fetchProlificStudy = async (token, prolificStudyId) => {
-  // const prolificFetchStudiesUrl = `https://api.prolific.com/api/v1/studies/${prolificStudyId}/`;
-  const prolificFetchStudiesUrl = `/.netlify/functions/prolific/studies/${prolificStudyId}/`;
+const fetchProlificStudy = async (token, prolificStudyId, signal) => {
+  // const prolificFetchStudiesUrl = `https://api.prolific.com/api/v1/studies/${encodeURIComponent(prolificStudyId)}/`;
+  const prolificFetchStudiesUrl = `/.netlify/functions/prolific/studies/${encodeURIComponent(
+    prolificStudyId,
+  )}/`;
 
   return token
     ? await fetch(prolificFetchStudiesUrl, {
         method: "GET",
+        signal,
         headers: {
           "Content-Type": "application/json",
           authorization: `Token ${token}`,
         },
       })
         .then((response) => {
-          return response.json();
+          return response.ok === false ? null : response.json();
         })
         .catch((error) => {
           captureError(error, "Prolific Fetch Study", {
@@ -850,9 +861,28 @@ const fetchProlificStudy = async (token, prolificStudyId) => {
     : "";
 };
 
-export const getProlificStudySubmissions = async (token, prolificStudyId) => {
+export const getScopedProlificStudy = async (
+  token,
+  studyId,
+  projectId,
+  signal,
+) => {
+  const study = await fetchProlificStudy(token, studyId, signal);
+  if (study?.id !== studyId || study.project !== projectId)
+    throw new Error(
+      "The saved Prolific study could not be verified in the selected project.",
+    );
+  return study;
+};
+
+export const getProlificStudySubmissions = async (
+  token,
+  prolificStudyId,
+  scopedStudy,
+) => {
   if (!token || !prolificStudyId) return "";
-  const study = await fetchProlificStudy(token, prolificStudyId);
+  const study =
+    scopedStudy ?? (await fetchProlificStudy(token, prolificStudyId));
   if (typeof study?.status !== "string") return "";
 
   const status =
@@ -883,6 +913,7 @@ export const downloadDemographicData = async (
   prolificStudyId,
   filename,
   zip,
+  isCurrent = () => true,
 ) => {
   // const downloadDataUrl = `https://api.prolific.com/api/v1/studies/${prolificStudyId}/export/`;
   const downloadDataUrl = `/.netlify/functions/prolific/studies/${prolificStudyId}/export/`;
@@ -906,7 +937,7 @@ export const downloadDemographicData = async (
       const csvArray = rows.map((row) => row.split(","));
       let formattedCSV = csvArray.map((row) => row.join(",")).join("\r\n");
       formattedCSV = formattedCSV.replace(/\r\n$/, "");
-      zip.file(`${downloadName}.prolific.csv`, formattedCSV);
+      if (isCurrent()) zip.file(`${downloadName}.prolific.csv`, formattedCSV);
     })
     .catch((error) => {
       captureError(error, "Download Demographic Data", {
