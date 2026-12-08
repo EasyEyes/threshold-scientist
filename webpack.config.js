@@ -51,6 +51,59 @@ const requireFirebaseDatabaseUrl = (useDevelopmentDefault = false) => {
   return value.replace(/\/+$/, "");
 };
 
+const compilerFirebaseDefinitions = (development = false) => {
+  const rawConfig = process.env.FIREBASE_COMPILER_CONFIG;
+  if (rawConfig === undefined && process.env.NETLIFY !== "true") {
+    return {
+      "process.env.FIREBASE_COMPILER_CONFIG": JSON.stringify(""),
+      "process.env.FIREBASE_API_KEY": JSON.stringify(
+        process.env.FIREBASE_API_KEY || "",
+      ),
+      "process.env.FIREBASE_DATABASE_URL": JSON.stringify(
+        requireFirebaseDatabaseUrl(development),
+      ),
+    };
+  }
+
+  let firebaseConfig;
+  try {
+    firebaseConfig = JSON.parse(rawConfig);
+  } catch {
+    throw new Error(
+      "FIREBASE_COMPILER_CONFIG is required and must be valid JSON",
+    );
+  }
+
+  const requiredFields = [
+    "apiKey",
+    "authDomain",
+    "databaseURL",
+    "projectId",
+    "appId",
+  ];
+  if (
+    !firebaseConfig ||
+    requiredFields.some(
+      (field) =>
+        typeof firebaseConfig[field] !== "string" ||
+        !firebaseConfig[field] ||
+        /\s/.test(firebaseConfig[field]),
+    ) ||
+    !URL.canParse(firebaseConfig.databaseURL) ||
+    new URL(firebaseConfig.databaseURL).protocol !== "https:"
+  ) {
+    throw new Error(
+      "FIREBASE_COMPILER_CONFIG must contain valid Firebase web app settings and an HTTPS databaseURL",
+    );
+  }
+
+  return {
+    "process.env.FIREBASE_COMPILER_CONFIG": JSON.stringify(
+      JSON.stringify(firebaseConfig),
+    ),
+  };
+};
+
 const validateDeploymentId = (value) => {
   if (typeof value !== "string" || !DEPLOYMENT_ID_PATTERN.test(value)) {
     throw new Error(
@@ -246,14 +299,9 @@ module.exports = (env) => {
             redirect_uri("http%3A%2F%2Flocalhost%3A5500%2Fredirect"),
           ),
           "process.env.GITHUB_PAT": JSON.stringify(""),
-          "process.env.FIREBASE_API_KEY": JSON.stringify(
-            process.env.FIREBASE_API_KEY || "",
-          ),
+          ...compilerFirebaseDefinitions(true),
           "process.env.FIREBASE_API_KEY_SOUND": JSON.stringify(
             process.env.FIREBASE_API_KEY_SOUND || "",
-          ),
-          "process.env.FIREBASE_DATABASE_URL": JSON.stringify(
-            requireFirebaseDatabaseUrl(true),
           ),
           "process.env.SENTRY_DSN": JSON.stringify(
             process.env.SENTRY_DSN || "",
@@ -367,14 +415,9 @@ module.exports = (env) => {
             redirect_uri("https%3A%2F%2Feasyeyes.app%2Fredirect"),
           ),
           "process.env.GITHUB_PAT": JSON.stringify(""),
-          "process.env.FIREBASE_API_KEY": JSON.stringify(
-            process.env.FIREBASE_API_KEY || "",
-          ),
+          ...compilerFirebaseDefinitions(),
           "process.env.FIREBASE_API_KEY_SOUND": JSON.stringify(
             process.env.FIREBASE_API_KEY_SOUND || "",
-          ),
-          "process.env.FIREBASE_DATABASE_URL": JSON.stringify(
-            requireFirebaseDatabaseUrl(),
           ),
           "process.env.SENTRY_DSN": JSON.stringify(
             process.env.SENTRY_DSN || "",

@@ -161,6 +161,59 @@ describe("compiler deployment build", () => {
     },
   );
 
+  it.each(["production", "deploy-preview"])(
+    "embeds the complete Firebase config for %s without legacy variables",
+    (context) => {
+      const originalEnv = process.env;
+      const firebaseConfig = {
+        apiKey: "test-key",
+        authDomain: `${context}.firebaseapp.com`,
+        projectId: context,
+        databaseURL: `https://${context}.firebaseio.com`,
+        appId: "test-app",
+      };
+      process.env = {
+        ...originalEnv,
+        NETLIFY: "true",
+        CONTEXT: context,
+        DEPLOY_ID: "deploy-test",
+        FIREBASE_COMPILER_CONFIG: JSON.stringify(firebaseConfig),
+      };
+      delete process.env.FIREBASE_DATABASE_URL;
+      try {
+        const config = createWebpackConfig({ production: true });
+        const plugin = config.plugins.find(
+          (candidate) =>
+            candidate.definitions?.["process.env.FIREBASE_COMPILER_CONFIG"],
+        );
+        expect(
+          JSON.parse(
+            JSON.parse(
+              plugin.definitions["process.env.FIREBASE_COMPILER_CONFIG"],
+            ),
+          ),
+        ).toEqual(firebaseConfig);
+
+        for (const invalidConfig of [
+          undefined,
+          "invalid JSON",
+          "{}",
+          JSON.stringify({
+            ...firebaseConfig,
+            databaseURL: "https:// bad.firebaseio.com",
+          }),
+        ]) {
+          process.env.FIREBASE_COMPILER_CONFIG = invalidConfig ?? "";
+          expect(() => createWebpackConfig({ production: true })).toThrow(
+            "FIREBASE_COMPILER_CONFIG",
+          );
+        }
+      } finally {
+        process.env = originalEnv;
+      }
+    },
+  );
+
   it("rejects a production build without FIREBASE_DATABASE_URL", () => {
     process.env.DEPLOY_ID = "deploy-test-123";
     delete process.env.FIREBASE_DATABASE_URL;
