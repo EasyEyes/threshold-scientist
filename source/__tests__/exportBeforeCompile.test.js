@@ -204,6 +204,48 @@ describe("exportStudyBeforeCompiling", () => {
     expect(await zip.file("Fresh.woff2").async("string")).toBe("font bytes");
   });
 
+  it("exports the original Numbers workbook and the resources named in its table", async () => {
+    const XLSX = require("xlsx");
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.aoa_to_sheet([
+        ["block", "", "1"],
+        ["font", "", "Sloan.woff2"],
+      ]),
+      "Experiment",
+    );
+    const bytes = XLSX.write(workbook, {
+      type: "array",
+      bookType: "numbers",
+      numbers: require("xlsx/dist/xlsx.zahl"),
+    });
+    const file = new File([bytes], "myStudy.v2.NUMBERS");
+    // jsdom does not implement File.arrayBuffer.
+    file.arrayBuffer = () =>
+      new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsArrayBuffer(file);
+      });
+    getCommonResourcesNames.mockResolvedValue({
+      ...emptyRepo(),
+      fonts: ready(["Sloan.woff2", "Unused.woff2"]),
+    });
+    getBase64FileDataFromGitLab.mockResolvedValue(
+      Buffer.from("font bytes").toString("base64"),
+    );
+
+    expect(await exportStudyBeforeCompiling(user, [file])).toEqual([]);
+    const { zip, name } = await savedZip();
+    expect(name).toBe("myStudy.v2.raw.source.zip");
+    expect(Object.keys(zip.files).sort()).toEqual(["Sloan.woff2", file.name]);
+    expect(await zip.file(file.name).async("uint8array")).toEqual(
+      new Uint8Array(bytes),
+    );
+  });
+
   it("still exports when a resource cannot be fetched (the later compile will complain)", async () => {
     getCommonResourcesNames.mockResolvedValue({
       ...emptyRepo(),
