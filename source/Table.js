@@ -642,6 +642,7 @@ export default class Table extends Component {
           requestedFrequencyResponseList, // : string[]
           requestedTargetSoundListList, // : string[]
           requestedPhraseFileName, // : string
+          compileStatus,
         ) => {
           // Rows for parameter links were fetched in parallel with the
           // compile (kicked off before preprocessing), so this is normally
@@ -675,9 +676,14 @@ export default class Table extends Component {
             requestedFrequencyResponseList;
           userRepoFiles.requestedTargetSoundLists =
             requestedTargetSoundListList;
-          userRepoFiles.requestedPhrases = requestedPhraseFileName
-            ? [requestedPhraseFileName]
-            : [];
+          userRepoFiles.requestedPhrases = [
+            ...new Set(
+              [
+                requestedPhraseFileName,
+                compileStatus?.requestedNamedPhraseFile,
+              ].filter(Boolean),
+            ),
+          ];
           userRepoFiles.blockFiles = fileList;
 
           // Warnings (kind === "warning") do not block compilation; only real

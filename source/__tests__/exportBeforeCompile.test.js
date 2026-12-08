@@ -237,10 +237,17 @@ describe("exportStudyBeforeCompiling", () => {
       Buffer.from("font bytes").toString("base64"),
     );
 
-    expect(await exportStudyBeforeCompiling(user, [file])).toEqual([]);
+    const companion = new File(["original bytes"], "first.phrases.numbers");
+    expect(await exportStudyBeforeCompiling(user, [companion, file])).toEqual(
+      [],
+    );
     const { zip, name } = await savedZip();
     expect(name).toBe("myStudy.v2.raw.source.zip");
-    expect(Object.keys(zip.files).sort()).toEqual(["Sloan.woff2", file.name]);
+    expect(Object.keys(zip.files).sort()).toEqual([
+      "Sloan.woff2",
+      companion.name,
+      file.name,
+    ]);
     expect(await zip.file(file.name).async("uint8array")).toEqual(
       new Uint8Array(bytes),
     );

@@ -10,7 +10,12 @@ import {
   isValidateFileName,
 } from "../../threshold/preprocess/fileUtils";
 import { isExpTableFile } from "../../threshold/preprocess/utils";
-import { spreadsheetFormatOf } from "../../threshold/preprocess/spreadsheet/validators";
+import {
+  isPhraseSpreadsheetFileName,
+  isSoundResourceSpreadsheet,
+  isWorkbookSpreadsheetFileName,
+  spreadsheetFormatOf,
+} from "../../threshold/preprocess/spreadsheet/validators";
 import {
   flattenZipEntries,
   isSourceArchiveFileName,
@@ -101,27 +106,27 @@ const runStep = async (
 
 // Helper function to identify impulse response files by their filename pattern
 const isImpulseResponseFile = (file: File): boolean => {
-  return file.name.match(/\.gainVTime\.(xlsx|csv)$/i) !== null;
+  return isSoundResourceSpreadsheet(file.name, "gainVTime");
 };
 
 // Helper function to identify frequency response files by their filename pattern
 const isFrequencyResponseFile = (file: File): boolean => {
-  return file.name.match(/\.gainVFreq\.(xlsx|csv)$/i) !== null;
+  return isSoundResourceSpreadsheet(file.name, "gainVFreq");
 };
 
 const isTargetSoundListFile = (file: File): boolean => {
-  return file.name.match(/\.targetSoundList\.(xlsx|csv)$/i) !== null;
+  return isSoundResourceSpreadsheet(file.name, "targetSoundList");
 };
 
 // A phrase file is identified by its filename suffix, like the other
 // resource predicates above. The file named in _languagePhrasesSpreadsheet
-// must be a "*.phrases.xlsx".
+// must have a ".phrases.xlsx" or ".phrases.numbers" suffix.
 export const isPhraseFile = (file: File): boolean => {
-  return file.name.match(/\.phrases\.xlsx$/i) !== null;
+  return isPhraseSpreadsheetFileName(file.name);
 };
 
 const isNamedPhraseFile = async (file: File): Promise<boolean> => {
-  if (!/\.xlsx$/i.test(file.name)) return false;
+  if (!isWorkbookSpreadsheetFileName(file.name)) return false;
   try {
     const book = XLSX.read(new Uint8Array(await file.arrayBuffer()), {
       type: "array",
@@ -339,13 +344,17 @@ export const handleDrop = async (
   experimentFile = await chooseExperimentFile(tableCandidates);
   // A study only needs its requested language phrase sheet translated.
   // Standalone phrase uploads still translate the supplied files.
-  const requestedLanguageFile = experimentFile
-    ? await requestedLanguagePhraseFile(experimentFile)
-    : null;
+  const excelPhraseFiles = phraseFileList.filter(
+    (file) => spreadsheetFormatOf(file.name) === "xlsx",
+  );
+  const requestedLanguageFile =
+    experimentFile && excelPhraseFiles.length
+      ? await requestedLanguagePhraseFile(experimentFile).catch(() => "")
+      : null;
   const languagePhraseFiles =
     requestedLanguageFile === null
-      ? phraseFileList
-      : phraseFileList.filter(
+      ? excelPhraseFiles
+      : excelPhraseFiles.filter(
           (file) =>
             file.name.toLowerCase() === requestedLanguageFile.toLowerCase(),
         );
@@ -359,11 +368,19 @@ export const handleDrop = async (
     });
   }
 
-  if (namedPhraseFileList.length > 0) {
-    await createOrUpdateCommonResources(user, namedPhraseFileList);
+  // Numbers language phrases arrive with translations filled in. The
+  // auto-translator edits Excel XML, so upload these workbooks as supplied.
+  const originalPhraseFiles = [
+    ...namedPhraseFileList,
+    ...phraseFileList.filter(
+      (file) => spreadsheetFormatOf(file.name) === "numbers",
+    ),
+  ];
+  if (originalPhraseFiles.length > 0) {
+    await createOrUpdateCommonResources(user, originalPhraseFiles);
     userRepoFiles.phrases = [
       ...(userRepoFiles.phrases || []),
-      ...namedPhraseFileList,
+      ...originalPhraseFiles,
     ];
   }
 
