@@ -666,15 +666,14 @@ export default class App extends Component {
     const request = (this.prolificAccountRequest ?? 0) + 1;
     this.prolificAccountRequest = request;
     if (!prolificToken) {
-      Promise.resolve(resources)
-        .catch(() => undefined)
-        .then(() => getProlificToken(user))
-        .then((token) => {
-          if (this.prolificAccountRequest === request)
-            this.setState({ prolificToken: token || null });
-        })
-        .catch(() => undefined);
+      // The resources repository can be created during resource loading.
+      await resources.catch(() => undefined);
+      if (this.prolificAccountRequest !== request) return;
+      prolificToken = await getProlificToken(user).catch(() => null);
+      if (this.prolificAccountRequest !== request || !prolificToken) return;
+      this.setState({ prolificToken });
     }
+    await this.loadProlificAccount(prolificToken, request);
   }
 
   handleRetryResources() {
@@ -753,20 +752,24 @@ export default class App extends Component {
     }
     this.setState({
       prolificToken,
-      prolificAccount: null,
+      prolificAccount: undefined,
       prolificStudyStatus: "",
     });
-    if (!prolificToken) return;
+    if (prolificToken) await this.loadProlificAccount(prolificToken, request);
+  }
+
+  async loadProlificAccount(prolificToken, request) {
+    let account;
     try {
-      const account = await getProlificAccount(prolificToken);
-      if (this.prolificAccountRequest === request)
-        this.setState({ prolificAccount: account });
+      account = await getProlificAccount(prolificToken);
     } catch (error) {
       if (this.prolificAccountRequest === request)
         captureError(error, "Error loading prolific account", {
           type: "prolific",
         });
     }
+    if (this.prolificAccountRequest === request)
+      this.setState({ prolificAccount: account?.email ? account : null });
   }
 
   async getProlificStudySubmissionDetails(

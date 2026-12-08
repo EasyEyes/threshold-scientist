@@ -23,6 +23,10 @@ jest.mock("sweetalert2", () => ({
   close: jest.fn(),
 }));
 
+jest.mock("../components/prolificToken", () => ({
+  getProlificToken: jest.fn(),
+}));
+
 jest.mock("../Step", () => () => null);
 jest.mock("../StatusLines", () => () => null);
 
@@ -138,6 +142,96 @@ it("records a compile using the browser UUID API with Firebase 13", async () => 
       Object.defineProperty(globalThis, "crypto", originalCrypto);
     else delete globalThis.crypto;
   }
+});
+
+describe("loading the Prolific account on Compiler login", () => {
+  const { getProlificToken } = require("../components/prolificToken");
+  const { getProlificAccount } = require("../components/prolificIntegration");
+  const user = { id: 1 };
+  const account = { name: "Test Researcher", email: "researcher@example.com" };
+  let app;
+
+  beforeEach(() => {
+    getProlificToken.mockReset();
+    getProlificAccount.mockReset();
+    app = new App({});
+    app.setState = (update) => {
+      app.state = { ...app.state, ...update };
+    };
+  });
+
+  it.each([undefined, "saved-token"])(
+    "loads the account for a saved token with login argument %s",
+    async (loginToken) => {
+      getProlificToken.mockResolvedValue("saved-token");
+      getProlificAccount.mockResolvedValue(account);
+
+      await app.handleLogin(user, Promise.resolve({}), "access", loginToken);
+
+      expect(getProlificAccount).toHaveBeenCalledTimes(1);
+      expect(getProlificAccount).toHaveBeenCalledWith("saved-token");
+      expect(app.state.prolificToken).toBe("saved-token");
+      expect(app.state.prolificAccount).toEqual(account);
+      expect(getProlificToken).toHaveBeenCalledTimes(loginToken ? 0 : 1);
+    },
+  );
+
+  it("skips the account lookup when no token is stored", async () => {
+    getProlificToken.mockResolvedValue("");
+
+    await app.handleLogin(user, Promise.resolve({}), "access");
+
+    expect(getProlificToken).toHaveBeenCalledWith(user);
+    expect(getProlificAccount).not.toHaveBeenCalled();
+    expect(app.state.prolificToken).toBeNull();
+  });
+
+  it("keeps the saved token when the account lookup fails", async () => {
+    getProlificToken.mockResolvedValue("saved-token");
+    getProlificAccount.mockResolvedValue({ detail: "Invalid token" });
+
+    await app.handleLogin(user, Promise.resolve({}), "access");
+
+    expect(app.state.prolificToken).toBe("saved-token");
+    expect(app.state.prolificAccount).toBeNull();
+  });
+
+  it("ignores a saved token that arrives after a token change", async () => {
+    let resolveSavedToken;
+    getProlificToken.mockReturnValue(
+      new Promise((resolve) => (resolveSavedToken = resolve)),
+    );
+    getProlificAccount.mockResolvedValue(account);
+
+    const login = app.handleLogin(user, Promise.resolve({}), "access");
+    await waitFor(() => expect(getProlificToken).toHaveBeenCalledWith(user));
+    await app.handleUploadProlificToken("new-token");
+    resolveSavedToken("saved-token");
+    await login;
+
+    expect(getProlificAccount.mock.calls).toEqual([["new-token"]]);
+    expect(app.state.prolificToken).toBe("new-token");
+    expect(app.state.prolificAccount).toEqual(account);
+  });
+
+  it("ignores a login account response after the user changes", async () => {
+    let resolveAccount;
+    getProlificToken.mockResolvedValue("saved-token");
+    getProlificAccount.mockReturnValue(
+      new Promise((resolve) => (resolveAccount = resolve)),
+    );
+
+    const login = app.handleLogin(user, Promise.resolve({}), "access");
+    await waitFor(() =>
+      expect(getProlificAccount).toHaveBeenCalledWith("saved-token"),
+    );
+    app.handleUpdateUser({ id: 2 });
+    resolveAccount(account);
+    await login;
+
+    expect(app.state.prolificToken).toBeNull();
+    expect(app.state.prolificAccount).toBeUndefined();
+  });
 });
 
 describe("normalizeRecruitmentInformation", () => {
@@ -841,9 +935,9 @@ describe("App - footnote suppression while compiler errors show", () => {
     const first = app.handleUploadProlificToken("b");
     expect(app.state.prolificToken).toBe("b");
     const second = app.handleUpdateProlificToken("a");
-    pending[1]({ id: "new-account" });
+    pending[1]({ id: "new-account", email: "new@example.com" });
     await second;
-    pending[0]({ id: "old-account" });
+    pending[0]({ id: "old-account", email: "old@example.com" });
     await first;
     expect(app.state.prolificToken).toBe("a");
     expect(app.state.prolificAccount.id).toBe("new-account");
