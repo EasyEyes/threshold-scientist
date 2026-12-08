@@ -184,6 +184,7 @@ describe("loading the Prolific account on Compiler login", () => {
     expect(getProlificToken).toHaveBeenCalledWith(user);
     expect(getProlificAccount).not.toHaveBeenCalled();
     expect(app.state.prolificToken).toBeNull();
+    expect(app.state.prolificAccount).toBeNull();
   });
 
   it("keeps the saved token when the account lookup fails", async () => {

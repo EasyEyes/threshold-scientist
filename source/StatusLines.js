@@ -308,8 +308,8 @@ export default class StatusLines extends Component {
           title={"Prolific account"}
           content={
             user ? (
-              prolificToken ? (
-                <>
+              <>
+                {(prolificToken || prolificAccount === null) && (
                   <span className="status-line-content prolific-account">
                     {prolificAccount
                       ? `${prolificAccount.name} (${prolificAccount.email})`
@@ -317,6 +317,8 @@ export default class StatusLines extends Component {
                       ? "Failed to connect, please check if your Prolific token is correct."
                       : ""}
                   </span>
+                )}
+                {prolificToken ? (
                   <div
                     style={{
                       display: "flex",
@@ -338,28 +340,28 @@ export default class StatusLines extends Component {
                     </button>
                     {prolificTokenHelp}
                   </div>
-                </>
-              ) : (
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.3rem",
-                  }}
-                >
-                  <button
-                    className="button-small button-grey"
-                    onClick={async (e) => {
-                      // change this button class to button-wait
-                      e.target.classList.add("button-wait");
-                      this.popToUploadProlificToken();
+                ) : (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "0.3rem",
                     }}
                   >
-                    Connect to Prolific
-                  </button>
-                  {prolificTokenHelp}
-                </div>
-              )
+                    <button
+                      className="button-small button-grey"
+                      onClick={async (e) => {
+                        // change this button class to button-wait
+                        e.target.classList.add("button-wait");
+                        this.popToUploadProlificToken();
+                      }}
+                    >
+                      Connect to Prolific
+                    </button>
+                    {prolificTokenHelp}
+                  </div>
+                )}
+              </>
             ) : (
               "Please connect to Pavlovia first"
             )

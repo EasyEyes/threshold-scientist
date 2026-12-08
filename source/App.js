@@ -670,7 +670,11 @@ export default class App extends Component {
       await resources.catch(() => undefined);
       if (this.prolificAccountRequest !== request) return;
       prolificToken = await getProlificToken(user).catch(() => null);
-      if (this.prolificAccountRequest !== request || !prolificToken) return;
+      if (this.prolificAccountRequest !== request) return;
+      if (!prolificToken) {
+        this.setState({ prolificAccount: null });
+        return;
+      }
       this.setState({ prolificToken });
     }
     await this.loadProlificAccount(prolificToken, request);
@@ -752,7 +756,7 @@ export default class App extends Component {
     }
     this.setState({
       prolificToken,
-      prolificAccount: undefined,
+      prolificAccount: prolificToken ? undefined : null,
       prolificStudyStatus: "",
     });
     if (prolificToken) await this.loadProlificAccount(prolificToken, request);
