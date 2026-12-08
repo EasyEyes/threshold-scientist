@@ -489,7 +489,23 @@ test("U02 a rejected token shows recovery and blocks upload before group lookup"
     },
   );
   await compile(page);
-  await expect(page.getByText(/Select Change Prolific token/)).toBeVisible();
+  const tokenAlert = page.getByRole("alert", {
+    name: "Prolific token needs attention",
+  });
+  await expect(
+    tokenAlert.getByText(/Select Change Prolific token/),
+  ).toBeVisible();
+  for (const text of [
+    "Prolific",
+    "Prolific API token",
+    "_online1RecruitmentService",
+    "Change Prolific token",
+    "?",
+  ]) {
+    await expect(
+      tokenAlert.locator("strong").getByText(text, { exact: true }),
+    ).toBeVisible();
+  }
   await expect(
     page.getByRole("button", {
       name: "Complete fixture upload and activation",

@@ -9,11 +9,12 @@ const skipped = (
   message,
   kind = "warning",
   parameter = "_online1RecruitmentService",
+  name = "Prolific validation",
 ) => ({
   eligible: false,
   alerts: [
     {
-      name: "Prolific validation",
+      name,
       message,
       hint: "",
       context: "preprocessor",
@@ -22,6 +23,15 @@ const skipped = (
     },
   ],
 });
+
+const tokenNeedsAttention = (buttonLabel) =>
+  skipped(
+    `<p>This study is configured to use <strong>Prolific</strong> as its recruitment service. To compile it, set your <strong>Prolific API token</strong> or choose another supported value for <strong>_online1RecruitmentService</strong>.</p>
+    <p>Select <strong>${buttonLabel}</strong> to enter your token. If you need help finding your token, select the <strong>?</strong> button next to it. Then compile the study again.</p>`,
+    "error",
+    "_online1RecruitmentService",
+    "Prolific token needs attention",
+  );
 
 const temporarilyUnavailable = () => ({
   ...skipped(temporaryMessage),
@@ -41,11 +51,7 @@ export async function validateProlificCompile(input, token, signal) {
     return skipped(
       "The Compiler skipped Prolific settings because the study does not use Prolific recruitment.",
     );
-  if (!token)
-    return skipped(
-      "Select Connect to Prolific and use its ? help to add a token, then compile again.",
-      "error",
-    );
+  if (!token) return tokenNeedsAttention("Connect to Prolific");
 
   try {
     const valid = validProject(projectId);
@@ -55,10 +61,7 @@ export async function validateProlificCompile(input, token, signal) {
       signal,
     );
     if (access.status === "invalid_token")
-      return skipped(
-        "Select Change Prolific token and use its ? help to replace the token, then compile again.",
-        "error",
-      );
+      return tokenNeedsAttention("Change Prolific token");
     if (!valid && access.status === "authenticated")
       return skipped(
         "Enter a valid Prolific project ID and compile again.",

@@ -34,7 +34,8 @@ test("U02: rejected credentials stop before dependent validation", async () => {
   const result = await validateProlificCompile(study, "saved");
   expect(result.alerts[0]).toMatchObject({
     kind: "error",
-    message: expect.stringContaining("Change Prolific token"),
+    name: "Prolific token needs attention",
+    message: expect.stringContaining("<strong>Change Prolific token</strong>"),
   });
   expect(resolveProlificParticipantGroups).not.toHaveBeenCalled();
 });
@@ -59,7 +60,11 @@ test("U03–U05: the same input can compile skipped, then validate on a fresh at
 
 test("U02 and D2: missing token stops locally, then malformed project checks identity only", async () => {
   const withoutToken = await validateProlificCompile(study, null);
-  expect(withoutToken.alerts[0].message).toContain("Connect to Prolific");
+  expect(withoutToken.alerts[0]).toMatchObject({
+    kind: "error",
+    name: "Prolific token needs attention",
+    message: expect.stringContaining("<strong>Connect to Prolific</strong>"),
+  });
   expect(checkProlificGroupAccess).not.toHaveBeenCalled();
 
   checkProlificGroupAccess.mockResolvedValue({ status: "authenticated" });
