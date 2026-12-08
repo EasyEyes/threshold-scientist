@@ -130,8 +130,8 @@ function ProlificAccessDialog({ access, token, close, recheck }) {
       </p>
       <p className="popup-id-line">_prolific1ProjectID {access.projectId}</p>
       <p>
-        Ask the project owner, {access.ownerEmail}, to add your Prolific account
-        ({access.requesterEmail}) to the workspace. Once you have access, try
+        Send your request to {access.ownerEmail} to add your Prolific account (
+        {access.requesterEmail}) to the workspace. Once you have access, try
         creating the study again.
       </p>
       <form onSubmit={submit}>
