@@ -27,7 +27,7 @@ const skipped = (
 const tokenNeedsAttention = (buttonLabel) =>
   skipped(
     `<p>This study is configured to use <strong>Prolific</strong> as its recruitment service. To compile it, set your <strong>Prolific API token</strong> or choose another supported value for <strong>_online1RecruitmentService</strong>.</p>
-    <p>Select <strong>${buttonLabel}</strong> to enter your token. If you need help finding your token, select the <strong>?</strong> button next to it. Then compile the study again.</p>`,
+    <p>Click <strong>${buttonLabel}</strong> to enter your token. If you need help finding your token, click the <strong>?</strong> button next to <strong>${buttonLabel}</strong>. Then compile the study again.</p>`,
     "error",
     "_online1RecruitmentService",
     "Prolific token needs attention",
