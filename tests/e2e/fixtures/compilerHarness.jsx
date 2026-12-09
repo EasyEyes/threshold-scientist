@@ -1,9 +1,12 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import Running from "../../../source/Running";
+import { getProlificStudySubmissions } from "../../../source/components/prolificIntegration";
 
 const studyConfig = (title, url) => ({
   titleOfStudy: title,
+  participantRecruitmentServiceName: "Prolific",
+  prolificSettingsValidated: true,
   descriptionOfStudy: `${title} description`,
   _online1InternalName: title,
   experimentUrl: url,
@@ -44,6 +47,17 @@ const studies = {
     config: studyConfig("Selected study B", "https://run.invalid/study-b"),
     files: {},
   },
+  followUp: {
+    id: "followUp",
+    name: "Follow-up study",
+    runnable: true,
+    previous: true,
+    config: {
+      ...studyConfig("ColorRsvp21", "https://run.invalid/follow-up"),
+      _prolific3ParticipantInPreviousStudyInclude: "ColorRsvp17",
+    },
+    files: {},
+  },
   legacy: {
     id: "legacy",
     name: "Legacy study",
@@ -63,6 +77,7 @@ const studies = {
 };
 
 window.__EASYEYES_E2E__ = {
+  resultDownloads: [],
   repositories: Object.fromEntries(
     Object.values(studies).map((study) => [
       study.id,
@@ -74,16 +89,11 @@ window.__EASYEYES_E2E__ = {
 class RunningFixture extends Running {
   componentDidMount() {
     this.focusDiagnostics();
+    void this.refreshProlificAccess();
   }
   componentDidUpdate(prevProps) {
-    if (this.props.activeExperiment !== prevProps.activeExperiment) {
-      this.setState({
-        completionCode: undefined,
-        prolificStudyState: "idle",
-        preparedProlificStudyId: null,
-        pavloviaIsReady: this.props.experimentStatus === "RUNNING",
-      });
-    }
+    if (this.props.prolificToken !== prevProps.prolificToken)
+      void this.refreshProlificAccess();
   }
 }
 
@@ -91,11 +101,24 @@ const noOp = () => {};
 const functions = {
   handleSetActivateExperiment: noOp,
   handleUpdateUser: noOp,
-  getProlificStudySubmissionDetails: noOp,
+  getProlificStudySubmissionDetails: (
+    _user,
+    token,
+    _repoId,
+    studyId,
+    _current,
+    study,
+  ) => getProlificStudySubmissions(token, studyId, study),
 };
 
 function CompilerHarness() {
   const [selectedId, setSelectedId] = React.useState("newlyCompiled");
+  const [prolificToken, setProlificToken] =
+    React.useState("e2e-prolific-token");
+  React.useEffect(() => {
+    window.__EASYEYES_E2E__.setProlificToken = setProlificToken;
+    return () => delete window.__EASYEYES_E2E__.setProlificToken;
+  }, []);
   const study = studies[selectedId];
   const user = React.useMemo(
     () => ({
@@ -129,7 +152,7 @@ function CompilerHarness() {
           user={user}
           activeExperiment={{ id: study.id, name: study.name }}
           projectName={study.name}
-          prolificToken="e2e-prolific-token"
+          prolificToken={prolificToken}
           currentProlificConfig={study.config}
           experimentStatus={study.runnable ? "RUNNING" : "INACTIVE"}
           viewingPreviousExperiment={study.previous}
@@ -162,7 +185,13 @@ function CompilerHarness() {
 }
 
 const root = createRoot(document.getElementById("root"));
-if (new URLSearchParams(window.location.search).has("glossaryDiagnostics")) {
+if (new URLSearchParams(window.location.search).has("groupValidation")) {
+  import("./groupValidation.jsx").then(({ default: GroupValidation }) =>
+    root.render(<GroupValidation />),
+  );
+} else if (
+  new URLSearchParams(window.location.search).has("glossaryDiagnostics")
+) {
   // Keep Table's styles isolated from the existing Running fixtures.
   import("./glossaryDiagnostics.jsx").then(({ default: GlossaryDiagnostics }) =>
     root.render(<GlossaryDiagnostics />),

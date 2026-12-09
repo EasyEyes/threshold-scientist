@@ -1,3 +1,12 @@
+jest.mock("../components/prolificPersistence", () => ({
+  createProlificStudyIdFile: jest.fn(),
+  generateAndUploadCompletionURL: jest.fn(),
+  getProlificStudyId: jest.fn(),
+}));
+jest.mock("../components/ProlificAccessAction", () => ({
+  checkProlificGroupAccess: jest.fn().mockResolvedValue({ status: "member" }),
+  ProlificAccessAction: ({ children }) => children,
+}));
 jest.mock("firebase/database", () => ({
   get: jest.fn(),
   ref: jest.fn(),
@@ -8,19 +17,17 @@ jest.mock("../sentry", () => ({ captureError: jest.fn() }));
 
 jest.mock("../components/prolificIntegration", () => ({
   prolificCreateDraft: jest.fn(),
+  getScopedProlificStudy: jest.fn().mockResolvedValue({}),
   downloadDemographicData: jest.fn(),
 }));
 
 jest.mock("../../threshold/preprocess/gitlabUtils", () => ({
-  createProlificStudyIdFile: jest.fn(),
   downloadCommonResources: jest.fn(),
   downloadDataFolder: jest.fn(),
-  generateAndUploadCompletionURL: jest.fn(),
   getAllProjects: jest.fn(),
   getDataFolderCsvLength: jest.fn(),
   getExperimentStatus: jest.fn(),
   getPavloviaNeedsCredit: jest.fn(),
-  getProlificStudyId: jest.fn(),
   runExperiment: jest.fn(),
 }));
 
@@ -56,14 +63,27 @@ import { prolificCreateDraft } from "../components/prolificIntegration";
 import {
   createProlificStudyIdFile,
   generateAndUploadCompletionURL,
+  getProlificStudyId,
+} from "../components/prolificPersistence";
+
+import {
   getAllProjects,
   getDataFolderCsvLength,
   getPavloviaNeedsCredit,
-  getProlificStudyId,
   runExperiment,
 } from "../../threshold/preprocess/gitlabUtils";
 import { beginCompile } from "../../threshold/preprocess/compileMode";
 import { showFastCompileProgress } from "../studio/fastCompileProgress";
+
+const eligibleConfig = {
+  participantRecruitmentServiceName: "Prolific",
+  prolificWorkspaceProjectId: "project",
+  prolificSettingsValidated: true,
+};
+const setEligible = (running) => {
+  running.state.prolificAccess = { status: "member" };
+  if (!running.props.prolificToken) running.props.prolificToken = "token";
+};
 
 describe("Pavlovia activation", () => {
   it.each(["compiler", "studio"])(
@@ -156,11 +176,13 @@ describe("Pavlovia activation", () => {
       },
       activeExperiment: { id: 42, name: "ColorRsvp12" },
       projectName: "ColorRsvp12",
+      currentProlificConfig: eligibleConfig,
       experimentStatus: "INACTIVE",
       viewingPreviousExperiment: false,
       previousExperimentViewed: { previousExperimentStatus: "INACTIVE" },
       functions: { handleSetActivateExperiment: jest.fn() },
     });
+    setEligible(running);
     running.state.needsPavloviaCredit = true;
     const { container } = render(running.render());
 
@@ -346,9 +368,10 @@ describe("Running Prolific study creation", () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+    localStorage.clear();
   });
 
-  it("shows Run and Create Prolific study for a runnable previous study without recruitment metadata", () => {
+  it("shows Run and hides Prolific actions when legacy recruitment metadata is missing", () => {
     const running = new Running({
       user: {
         username: "scientist",
@@ -381,13 +404,13 @@ describe("Running Prolific study creation", () => {
       screen.getByRole("button", { name: "Go to Pavlovia" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", {
+      screen.queryByRole("button", {
         name: "Create Prolific study to run online",
       }),
-    ).toBeInTheDocument();
+    ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Go to Prolific" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: "Go to Prolific" }),
+    ).not.toBeInTheDocument();
   });
 
   it("opens a newly created Prolific study after the first click", async () => {
@@ -398,13 +421,14 @@ describe("Running Prolific study creation", () => {
       activeExperiment,
       projectName: "Contrast sensitivity",
       prolificToken: "token",
-      currentProlificConfig: {},
+      currentProlificConfig: eligibleConfig,
       functions: { handleUpdateUser: jest.fn() },
     });
     running.setState = (update) => {
       running.state = { ...running.state, ...update };
     };
 
+    setEligible(running);
     getProlificStudyId.mockResolvedValue(null);
     generateAndUploadCompletionURL.mockResolvedValue({
       code: "complete",
@@ -437,6 +461,7 @@ describe("Running Prolific study creation", () => {
 
   it("creates a draft from the selected previous study's persisted config", async () => {
     const selectedConfig = {
+      ...eligibleConfig,
       titleOfStudy: "Selected study",
       experimentUrl: "https://run.example/selected-study",
     };
@@ -459,6 +484,7 @@ describe("Running Prolific study creation", () => {
       running.state = { ...running.state, ...update };
     };
 
+    setEligible(running);
     getProlificStudyId.mockResolvedValue(null);
     generateAndUploadCompletionURL.mockResolvedValue({
       code: "complete",
@@ -483,7 +509,44 @@ describe("Running Prolific study creation", () => {
       "incompatible",
       "aborted",
       "token",
+      expect.any(Function),
+      expect.any(Function),
     );
+  });
+
+  it("G8 does not create a draft after the account changes while settings are pending", async () => {
+    const running = new Running({
+      user: { currentExperiment: {} },
+      activeExperiment: { id: 42 },
+      prolificToken: "old-token",
+      currentProlificConfig: eligibleConfig,
+      functions: { handleUpdateUser: jest.fn() },
+    });
+    running.setState = (update) => {
+      running.state = { ...running.state, ...update };
+    };
+    setEligible(running);
+    let finish;
+    getProlificStudyId.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const placeholder = {
+      close: jest.fn(),
+      focus: jest.fn(),
+      location: { replace: jest.fn() },
+    };
+    window.open = jest.fn(() => placeholder);
+    const pending = running.createOrOpenProlificStudy();
+    await Promise.resolve();
+    await Promise.resolve();
+    running.props = { ...running.props, prolificToken: "new-token" };
+    finish(null);
+    await pending;
+    expect(prolificCreateDraft).not.toHaveBeenCalled();
+    expect(placeholder.close).toHaveBeenCalled();
+    expect(createProlificStudyIdFile).not.toHaveBeenCalled();
   });
 
   it("opens an existing study without creating a duplicate draft", async () => {
@@ -491,10 +554,15 @@ describe("Running Prolific study creation", () => {
       user: { currentExperiment: {} },
       activeExperiment: { id: 42 },
       functions: {},
+      currentProlificConfig: {
+        ...eligibleConfig,
+        prolificSettingsValidated: false,
+      },
     });
     running.setState = (update) => {
       running.state = { ...running.state, ...update };
     };
+    setEligible(running);
     getProlificStudyId.mockResolvedValue("existing-study");
     window.open = jest.fn(() => ({
       focus: jest.fn(),
@@ -514,13 +582,14 @@ describe("Running Prolific study creation", () => {
       activeExperiment: { id: 42 },
       projectName: "Study",
       prolificToken: "token",
-      currentProlificConfig: {},
+      currentProlificConfig: eligibleConfig,
       viewingPreviousExperiment: false,
       functions: { handleUpdateUser: jest.fn() },
     });
     running.setState = (update) => {
       running.state = { ...running.state, ...update };
     };
+    setEligible(running);
     getProlificStudyId.mockResolvedValue(null);
     generateAndUploadCompletionURL.mockResolvedValue({
       code: "complete",
@@ -551,12 +620,13 @@ describe("Running Prolific study creation", () => {
       user: {},
       activeExperiment: { id: 42 },
       projectName: "Study",
-      currentProlificConfig: {},
+      currentProlificConfig: eligibleConfig,
       functions: { handleUpdateUser: jest.fn() },
     });
     running.setState = (update) => {
       running.state = { ...running.state, ...update };
     };
+    setEligible(running);
     getProlificStudyId.mockResolvedValue(null);
     generateAndUploadCompletionURL.mockResolvedValue({
       code: "complete",
@@ -595,12 +665,16 @@ describe("Running Prolific study creation", () => {
         user: {},
         activeExperiment: { id: 42 },
         projectName: "Study",
-        currentProlificConfig: stage === "missing settings" ? null : {},
+        currentProlificConfig: {
+          ...eligibleConfig,
+          prolificSettingsValidated: stage !== "missing settings",
+        },
         functions: { handleUpdateUser: jest.fn() },
       });
       running.setState = (update) => {
         running.state = { ...running.state, ...update };
       };
+      setEligible(running);
       getProlificStudyId.mockResolvedValue(null);
       generateAndUploadCompletionURL.mockResolvedValue({ code: "complete" });
       prolificCreateDraft.mockRejectedValue(new Error(message));
@@ -632,7 +706,7 @@ describe("Running Prolific study creation", () => {
     const running = new Running({
       user: {},
       activeExperiment: { id: 42 },
-      currentProlificConfig: {},
+      currentProlificConfig: eligibleConfig,
       functions: {},
     });
     running.setState = (update) => {
@@ -643,6 +717,7 @@ describe("Running Prolific study creation", () => {
       incompatibleCompletionCode: "incompatible",
       abortedCompletionCode: "aborted",
     };
+    setEligible(running);
     getProlificStudyId.mockResolvedValue(null);
     generateAndUploadCompletionURL.mockResolvedValue(codes);
     prolificCreateDraft
@@ -671,12 +746,13 @@ describe("Running Prolific study creation", () => {
     const running = new Running({
       user: {},
       activeExperiment: { id: 42 },
-      currentProlificConfig: {},
+      currentProlificConfig: eligibleConfig,
       functions: {},
     });
     running.setState = (update) => {
       running.state = { ...running.state, ...update };
     };
+    setEligible(running);
     getProlificStudyId.mockResolvedValue(null);
     generateAndUploadCompletionURL.mockResolvedValue({ code: "complete" });
     prolificCreateDraft.mockResolvedValue({
@@ -695,10 +771,7 @@ describe("Running Prolific study creation", () => {
     expect(Swal.fire.mock.calls[0][0].text).toContain("Pavlovia save failed");
     await running.createOrOpenProlificStudy();
     expect(prolificCreateDraft).toHaveBeenCalledTimes(1);
-    expect(window.open).toHaveBeenLastCalledWith(
-      "https://app.prolific.com/researcher/workspaces/studies/created-123",
-      "_blank",
-    );
+    expect(createProlificStudyIdFile).toHaveBeenCalledTimes(2);
   });
 
   it("clears prepared IDs and completion codes when switching studies", async () => {

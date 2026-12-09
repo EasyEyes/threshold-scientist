@@ -1,3 +1,8 @@
+import {
+  getProlificStudyId,
+  createProlificStudyIdFile,
+  generateAndUploadCompletionURL,
+} from "./components/prolificPersistence";
 import React, { Component } from "react";
 import { get, ref } from "firebase/database";
 import Swal from "sweetalert2";
@@ -6,17 +11,15 @@ import { Question } from "./components";
 import { db } from "./components/firebase";
 import {
   prolificCreateDraft,
+  getScopedProlificStudy,
   downloadDemographicData,
 } from "./components/prolificIntegration";
 import {
   downloadDataFolder,
-  generateAndUploadCompletionURL,
   getDataFolderCsvLength,
   getExperimentStatus,
   getPavloviaNeedsCredit,
   runExperiment,
-  createProlificStudyIdFile,
-  getProlificStudyId,
   downloadCommonResources,
   getAllProjects,
 } from "../threshold/preprocess/gitlabUtils";
@@ -34,11 +37,21 @@ import AlertCard from "./components/AlertCard";
 import { captureError } from "./sentry";
 import { isEmptyRepository } from "./repositoryState";
 import { deriveStudyActions } from "./studyActions";
+import {
+  checkProlificGroupAccess,
+  ProlificAccessAction,
+} from "./components/ProlificAccessAction";
 import { prolificStudyCreationError } from "./components/prolificErrors";
 
 import "./css/Running.scss";
 import { Dropdown } from "./components/Dropdown";
 
+const pendingDraftWrites = new Set();
+
+const prolificStudyUrl = (studyId) =>
+  `https://app.prolific.com/researcher/workspaces/studies/${encodeURIComponent(
+    studyId.trim(),
+  )}`;
 const PAVLOVIA_STORE_URL = "https://pavlovia.org/store";
 
 // A message as page elements, one per line, with the line that gives an id
@@ -80,6 +93,7 @@ export default class Running extends Component {
     };
 
     this._isActivating = false;
+    this.prolificContextVersion = 0;
     this.setModeToRun = this.setModeToRun.bind(this);
     this.alertsRef = React.createRef();
   }
@@ -87,6 +101,7 @@ export default class Running extends Component {
   async componentDidMount() {
     this.props.scrollToCurrentStep();
     this.focusDiagnostics?.();
+    void this.refreshProlificAccess();
 
     if (!isEmptyRepository(this.props.activeExperiment)) {
       const dataFolderCounted = getDataFolderCsvLength(
@@ -120,11 +135,39 @@ export default class Running extends Component {
     }
   }
 
+  componentWillUnmount() {
+    this.prolificContextVersion++;
+    this.prolificLookup?.abort();
+    this.props.functions?.clearProlificStudyStatus?.();
+  }
+
   async componentDidUpdate(prevProps) {
+    if (
+      prevProps.prolificToken !== this.props.prolificToken ||
+      prevProps.user !== this.props.user ||
+      prevProps.activeExperiment !== this.props.activeExperiment ||
+      prevProps.currentProlificConfig !== this.props.currentProlificConfig ||
+      prevProps.previousExperimentViewed?.previousProlificConfig !==
+        this.props.previousExperimentViewed?.previousProlificConfig
+    ) {
+      this.prolificContextVersion++;
+      this.setState({
+        prolificStudyState: "idle",
+        preparedProlificStudyId: null,
+        completionCode: undefined,
+      });
+      void this.refreshProlificAccess();
+    }
     if (prevProps.compileWarnings !== this.props.compileWarnings)
       this.focusDiagnostics();
     const repositoryIsEmpty = isEmptyRepository(this.props.activeExperiment);
     if (this.props.activeExperiment !== prevProps.activeExperiment) {
+      this.setState({
+        needsPavloviaCredit: false,
+        prolificStudyState: "idle",
+        preparedProlificStudyId: null,
+        completionCode: undefined,
+      });
       let dataFolderLength = 0;
       let latestDateForDataCollection = false;
       if (!repositoryIsEmpty) {
@@ -134,14 +177,7 @@ export default class Running extends Component {
             this.props.activeExperiment,
           );
       }
-      this.setState({
-        dataFolderLength,
-        latestDateForDataCollection,
-        completionCode: undefined,
-        prolificStudyState: "idle",
-        preparedProlificStudyId: null,
-        needsPavloviaCredit: false,
-      });
+      this.setState({ dataFolderLength, latestDateForDataCollection });
     }
 
     const needSetModeToRun =
@@ -380,37 +416,122 @@ export default class Running extends Component {
     });
   }
 
-  getProlificStudyStatus = async () => {
-    const { prolificToken, user, activeExperiment } = this.props;
-    await this.props.functions.getProlificStudySubmissionDetails(
-      user,
-      prolificToken,
-      activeExperiment?.id,
-    );
+  getProlificScope = () => {
+    const config = this.getProlificConfig();
+    if (config?.prolificValidationUnavailable) return undefined;
+    const service =
+      config?.participantRecruitmentServiceName ??
+      (this.props.viewingPreviousExperiment
+        ? this.props.previousExperimentViewed?.previousRecruitmentInformation
+            ?.recruitmentServiceName
+        : this.props.user?.currentExperiment
+            ?.participantRecruitmentServiceName);
+    return service === "Prolific"
+      ? config?.prolificWorkspaceProjectId
+      : undefined;
   };
 
-  goToProlificOnClick = async (user, repoId) => {
-    let link = "https://app.prolific.com/researcher/studies/active";
-    const studyId = await getProlificStudyId(user, repoId);
-    if (studyId) {
-      link = `https://app.prolific.com/researcher/workspaces/studies/${studyId}/submissions`;
+  refreshProlificAccess = async () => {
+    this.prolificLookup?.abort();
+    const controller = new AbortController();
+    this.prolificLookup = controller;
+    this.setState({ prolificAccess: null });
+    this.props.functions?.clearProlificStudyStatus?.();
+
+    const { user, activeExperiment, prolificToken, functions } = this.props;
+    const projectId = this.getProlificScope();
+    if (
+      !projectId ||
+      !prolificToken ||
+      !activeExperiment?.id ||
+      isEmptyRepository(activeExperiment)
+    )
+      return;
+    const current = () =>
+      !controller.signal.aborted &&
+      user === this.props.user &&
+      activeExperiment === this.props.activeExperiment &&
+      prolificToken === this.props.prolificToken &&
+      projectId === this.getProlificScope();
+    try {
+      const access = await checkProlificGroupAccess(
+        prolificToken,
+        projectId,
+        controller.signal,
+      );
+      if (!current()) return;
+      if (access.status !== "member") {
+        this.setState({ prolificAccess: access });
+        return;
+      }
+      const studyId = await getProlificStudyId(user, activeExperiment.id);
+      if (!current()) return;
+      const study = studyId
+        ? await getScopedProlificStudy(
+            prolificToken,
+            studyId,
+            projectId,
+            controller.signal,
+          )
+        : null;
+      if (!current()) return;
+      this.setState({ prolificAccess: { ...access, studyId } });
+      if (studyId)
+        await functions?.getProlificStudySubmissionDetails?.(
+          user,
+          prolificToken,
+          activeExperiment.id,
+          studyId,
+          current,
+          study,
+        );
+    } catch {
+      if (current())
+        this.setState({ prolificAccess: { status: "unavailable" } });
     }
-    window.open(link, "_blank");
   };
+
+  goToProlificOnClick = () => {
+    const studyId = this.state.prolificAccess?.studyId;
+    if (this.state.prolificAccess?.status !== "member") return;
+    const link = studyId
+      ? `${prolificStudyUrl(studyId)}/submissions`
+      : "https://app.prolific.com/researcher/studies/active";
+    window.open(link, "_blank")?.focus();
+  };
+
+  getProlificConfig = () =>
+    this.props.viewingPreviousExperiment
+      ? this.props.previousExperimentViewed.previousProlificConfig
+      : this.props.currentProlificConfig;
+
+  openProlificStudy = (studyId) =>
+    window.open(prolificStudyUrl(studyId), "_blank")?.focus();
 
   createOrOpenProlificStudy = async () => {
-    const { user, activeExperiment, functions, prolificToken, projectName } =
-      this.props;
-    const { completionCode, prolificStudyState, preparedProlificStudyId } =
-      this.state;
-    const studyUrl = (studyId) =>
-      `https://app.prolific.com/researcher/workspaces/studies/${studyId}`;
+    const { user, activeExperiment, prolificToken, projectName } = this.props;
+    const { completionCode } = this.state;
+    const prolificConfig = this.getProlificConfig();
+    const contextVersion = this.prolificContextVersion;
+    const isCurrentStudy = () =>
+      this.prolificContextVersion === contextVersion &&
+      this.props.activeExperiment?.id === activeExperiment?.id &&
+      this.props.prolificToken === prolificToken &&
+      this.props.user === user &&
+      this.getProlificConfig() === prolificConfig;
 
-    if (prolificStudyState === "ready" && preparedProlificStudyId) {
-      window.open(studyUrl(preparedProlificStudyId), "_blank")?.focus();
+    const projectId = this.getProlificScope();
+    if (
+      !projectId ||
+      !prolificToken ||
+      this.state.prolificAccess?.status !== "member"
+    )
       return;
-    }
-    if (prolificStudyState === "preparing") return;
+    const draftKey = `easyeyes:prolific-draft:${user.id ?? user.username}:${
+      activeExperiment.id
+    }`;
+    if (pendingDraftWrites.has(draftKey)) return;
+    pendingDraftWrites.add(draftKey);
 
     let studyWindow;
     let createdStudyId;
@@ -418,24 +539,59 @@ export default class Running extends Component {
       // Reserve the tab during the click event so popup blockers allow it.
       studyWindow = window.open("about:blank", "_blank");
       this.setState({ prolificStudyState: "preparing" });
-      let studyId = await getProlificStudyId(user, activeExperiment?.id);
+      const access = await checkProlificGroupAccess(prolificToken, projectId);
+      if (!isCurrentStudy()) return studyWindow?.close();
+      if (access.status !== "member") {
+        studyWindow?.close();
+        this.setState({ prolificStudyState: "idle" });
+        void this.refreshProlificAccess();
+        return;
+      }
+      let studyId = await getProlificStudyId(user, activeExperiment.id);
+      if (!isCurrentStudy()) return studyWindow?.close();
+      if (studyId)
+        await getScopedProlificStudy(prolificToken, studyId, projectId);
       if (!studyId) {
-        const prolificConfig = this.props.viewingPreviousExperiment
-          ? this.props.previousExperimentViewed.previousProlificConfig
-          : this.props.currentProlificConfig;
-        if (!prolificConfig) {
+        if (!isCurrentStudy()) {
+          studyWindow?.close();
+          return;
+        }
+        if (prolificConfig?.prolificSettingsValidated !== true) {
           throw new Error(
             "Prolific study settings unavailable. This study was compiled before EasyEyes started saving Prolific settings. Compile it again before creating a Prolific study.",
           );
         }
+        const priorDraft = localStorage.getItem(draftKey);
+        if (priorDraft === "pending") {
+          studyWindow?.close();
+          this.setState({ prolificStudyState: "idle" });
+          const decision = await Swal.fire({
+            title: "Confirm the outcome of your Prolific draft",
+            text: "Check the selected Prolific project. If a draft was created, save its ID in ProlificStudyId.txt in this Pavlovia repository before continuing. If you confirmed that no draft was created, you can allow another attempt.",
+            showCancelButton: true,
+            confirmButtonText: "I confirmed no draft exists",
+          });
+          if (isCurrentStudy() && decision.isConfirmed)
+            localStorage.removeItem(draftKey);
+          return;
+        }
+        if (priorDraft) {
+          await getScopedProlificStudy(prolificToken, priorDraft, projectId);
+          if (!isCurrentStudy()) return studyWindow?.close();
+          createdStudyId = priorDraft;
+          await createProlificStudyIdFile(activeExperiment, user, priorDraft);
+          studyId = priorDraft;
+        }
+      }
+      if (!studyId) {
         const hasCompletionCode = !!completionCode;
         const { code, incompatibleCompletionCode, abortedCompletionCode } =
           completionCode ??
-          (await generateAndUploadCompletionURL(
-            user,
-            activeExperiment,
-            functions.handleUpdateUser,
-          ));
+          (await generateAndUploadCompletionURL(activeExperiment));
+        if (!isCurrentStudy()) {
+          studyWindow?.close();
+          return;
+        }
         if (!hasCompletionCode)
           this.setState({
             completionCode: {
@@ -452,6 +608,8 @@ export default class Running extends Component {
           incompatibleCompletionCode,
           abortedCompletionCode,
           prolificToken,
+          isCurrentStudy,
+          () => localStorage.setItem(draftKey, "pending"),
         );
         if (result?.status !== "UNPUBLISHED" || !result.id) {
           throw prolificStudyCreationError(
@@ -463,21 +621,41 @@ export default class Running extends Component {
 
         studyId = result.id;
         createdStudyId = studyId;
-        await createProlificStudyIdFile(activeExperiment, user, studyId);
+        localStorage.setItem(draftKey, studyId);
+        const currentUser = this.props.user;
+        // Persist after a repository switch, but do not use a replacement
+        // Pavlovia account to write the initiating account's repository.
+        if (
+          currentUser?.id === user.id &&
+          currentUser?.username === user.username
+        )
+          await createProlificStudyIdFile(activeExperiment, user, studyId);
+        else return studyWindow?.close();
       }
 
-      this.setState({
-        prolificStudyState: "ready",
-        preparedProlificStudyId: studyId,
-      });
+      localStorage.removeItem(draftKey);
+      if (isCurrentStudy()) {
+        this.setState({
+          prolificStudyState: "ready",
+          preparedProlificStudyId: studyId,
+          prolificAccess: { ...access, studyId },
+        });
+      }
+      if (!isCurrentStudy()) {
+        studyWindow?.close();
+        return;
+      }
       if (studyWindow) {
-        studyWindow.location.replace(studyUrl(studyId));
+        studyWindow.location.replace(prolificStudyUrl(studyId));
         studyWindow.focus();
       } else {
-        window.open(studyUrl(studyId), "_blank")?.focus();
+        this.openProlificStudy(studyId);
       }
     } catch (err) {
+      if (err.draftRejected && localStorage.getItem(draftKey) === "pending")
+        localStorage.removeItem(draftKey);
       studyWindow?.close();
+      if (!isCurrentStudy()) return;
       this.setState({
         prolificStudyState: createdStudyId ? "ready" : "idle",
         preparedProlificStudyId: createdStudyId || null,
@@ -499,6 +677,8 @@ export default class Running extends Component {
         // The explanation has line breaks, which the popup shows as written.
         customClass: { htmlContainer: "popup-text-lines" },
       });
+    } finally {
+      pendingDraftWrites.delete(draftKey);
     }
   };
 
@@ -555,6 +735,12 @@ export default class Running extends Component {
         {text}
       </a>
     );
+
+    const { prolificAccess } = this.state;
+    const prolificMember = prolificAccess?.status === "member";
+    const canOpenOrCreate =
+      prolificAccess?.studyId ||
+      this.getProlificConfig()?.prolificSettingsValidated === true;
 
     // const offerPilotingOption =
     //   this.props.user.currentExperiment.pavloviaOfferPilotingOptionBool;
@@ -804,84 +990,106 @@ export default class Running extends Component {
           </div>
         </div>
 
-        {studyActions.showCreateProlificStudy && (
-          <>
-            <div className="recruit-service">
-              <div className="link-set">
-                <div
-                  className="link-set-buttons"
-                  style={{
-                    flexDirection: "row",
-                  }}
-                >
-                  <>
-                    <button
-                      className={`button-green button-large-font${
-                        prolificStudyState === "preparing"
-                          ? " button-disabled button-wait"
-                          : ""
-                      }${creditDisabledClass}`}
-                      disabled={prolificStudyState === "preparing"}
-                      onClick={this.createOrOpenProlificStudy}
-                      {...creditDisabledButton}
-                    >
-                      {prolificStudyState === "preparing" && (
-                        <>
-                          <i
-                            className="bi bi-arrow-repeat icon-spin"
-                            style={{
-                              marginRight: "0.5rem",
-                              color: "inherit",
-                            }}
-                          ></i>
-                          Preparing Prolific study…
-                        </>
-                      )}
-                      {prolificStudyState === "ready" && (
-                        <>
-                          Open Prolific study
-                          <i
-                            className="bi bi-box-arrow-up-right"
-                            style={{
-                              marginLeft: "0.5rem",
-                              color: "inherit",
-                            }}
-                          ></i>
-                        </>
-                      )}
-                      {prolificStudyState === "idle" && (
-                        <>Create Prolific study to run online</>
-                      )}
-                    </button>
-                  </>
-                </div>
-                <div className="link-set-side-actions">
-                  <button
-                    className="button-grey button-small"
-                    onClick={async () => {
-                      await this.goToProlificOnClick(
-                        user,
-                        activeExperiment?.id,
-                      );
+        {studyActions.showCreateProlificStudy &&
+          this.getProlificScope() &&
+          prolificAccess &&
+          prolificAccess.status !== "unavailable" && (
+            <>
+              <div className="recruit-service">
+                <div className="link-set">
+                  <div
+                    className="link-set-buttons"
+                    style={{
+                      flexDirection: "row",
                     }}
                   >
-                    Go to Prolific
-                  </button>
-                  <Question
-                    title={"Why go to Prolific?"}
-                    text={`Prolific can recruit participants to take your study. 
+                    <ProlificAccessAction
+                      access={prolificAccess}
+                      token={prolificToken}
+                      recheck={this.refreshProlificAccess}
+                    >
+                      {canOpenOrCreate ? (
+                        <button
+                          className={`button-green button-large-font${
+                            prolificStudyState === "preparing"
+                              ? " button-disabled button-wait"
+                              : ""
+                          }${creditDisabledClass}`}
+                          disabled={
+                            prolificStudyState === "preparing" ||
+                            studyActions.actionsDisabled
+                          }
+                          onClick={this.createOrOpenProlificStudy}
+                          {...creditDisabledButton}
+                        >
+                          {prolificStudyState === "preparing" && (
+                            <>
+                              <i
+                                className="bi bi-arrow-repeat icon-spin"
+                                style={{
+                                  marginRight: "0.5rem",
+                                  color: "inherit",
+                                }}
+                              ></i>
+                              Preparing Prolific study…
+                            </>
+                          )}
+                          {(prolificStudyState === "ready" ||
+                            (prolificStudyState === "idle" &&
+                              prolificAccess.studyId)) && (
+                            <>
+                              Open Prolific study
+                              <i
+                                className="bi bi-box-arrow-up-right"
+                                style={{
+                                  marginLeft: "0.5rem",
+                                  color: "inherit",
+                                }}
+                              ></i>
+                            </>
+                          )}
+                          {prolificStudyState === "idle" &&
+                            !prolificAccess.studyId && (
+                              <>Create Prolific study to run online</>
+                            )}
+                        </button>
+                      ) : (
+                        <span role="status">
+                          Recompile the study to validate its Prolific settings
+                          before creating a draft.
+                        </span>
+                      )}
+                    </ProlificAccessAction>
+                  </div>
+                  {prolificMember && (
+                    <div className="link-set-side-actions">
+                      <button
+                        className="button-grey button-small"
+                        onClick={async () => {
+                          await this.goToProlificOnClick(
+                            user,
+                            activeExperiment?.id,
+                          );
+                        }}
+                      >
+                        Go to Prolific
+                      </button>
+                      <Question
+                        title={"Why go to Prolific?"}
+                        text={`Prolific can recruit participants to take your study.
               The EasyEyes "Create Prolific study" button creates a new study in Prolific and fills in as many fields as possible for your experiment, 
               using your experiment URL and values for _onlineXXX parameters specified in your experiment. 
               It also takes you to Prolific, allowing you to publish the study to recruit participants, 
               who Prolific will pay and charge you for. Once the study has begun, 
               you might want to use the "Go to Prolific" button to check your study's progress. 
               You'll soon be able to monitor progress here (with less detail) through a file counter next to the "Download results" button at the bottom of the page.`}
-                  />
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
-            </div>
-          </>
-        )}
+            </>
+          )}
 
         {showExperimentActions && (
           <>
@@ -890,16 +1098,31 @@ export default class Running extends Component {
                 <button
                   className="button-grey button-small button-download"
                   onClick={async () => {
-                    const prolificStudyId = await getProlificStudyId(
-                      user,
-                      activeExperiment?.id,
-                    );
+                    const context = this.prolificContextVersion;
+                    const access = this.state.prolificAccess;
+                    const prolificStudyId =
+                      access?.status === "member" ? access.studyId : "";
                     await downloadDataFolder(
                       user,
                       activeExperiment,
-                      prolificStudyId,
-                      prolificToken,
-                      downloadDemographicData,
+                      prolificStudyId
+                        ? async (name, zip) => {
+                            if (
+                              context !== this.prolificContextVersion ||
+                              this.state.prolificAccess !== access
+                            )
+                              return;
+                            await downloadDemographicData(
+                              prolificToken,
+                              prolificStudyId,
+                              name,
+                              zip,
+                              () =>
+                                context === this.prolificContextVersion &&
+                                this.state.prolificAccess === access,
+                            );
+                          }
+                        : undefined,
                     );
                   }}
                 >
@@ -967,7 +1190,7 @@ export default class Running extends Component {
                       dataFolderLength,
                       latestDateForDataCollection,
                     });
-                    await this.getProlificStudyStatus();
+                    await this.refreshProlificAccess();
                     const result = await getExperimentStatus(
                       user,
                       activeExperiment,

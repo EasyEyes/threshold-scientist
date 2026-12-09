@@ -5,6 +5,7 @@ const webpack = require("webpack");
 const { CleanWebpackPlugin } = require("clean-webpack-plugin");
 const fs = require("fs");
 const path = require("path");
+const { URL } = require("node:url");
 
 // The API and compiler are pinned to the index produced by the same build.
 const readPhraseAnalysisFingerprint = () => {
@@ -38,17 +39,49 @@ const readPhraseAnalysisParameters = () => {
 
 const DEPLOYMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
-const DEVELOPMENT_FIREBASE_DATABASE_URL =
-  "https://easyeyes-compiler-default-rtdb.firebaseio.com";
-
-const requireFirebaseDatabaseUrl = (useDevelopmentDefault = false) => {
-  const value =
-    process.env.FIREBASE_DATABASE_URL ||
-    (useDevelopmentDefault ? DEVELOPMENT_FIREBASE_DATABASE_URL : undefined);
-  if (!value) {
-    throw new Error("FIREBASE_DATABASE_URL is required for compiler builds");
+const compilerFirebaseDefinitions = () => {
+  const rawConfig = process.env.FIREBASE_COMPILER_CONFIG;
+  let firebaseConfig;
+  try {
+    firebaseConfig = JSON.parse(rawConfig);
+  } catch {
+    throw new Error(
+      "FIREBASE_COMPILER_CONFIG is required and must be valid JSON",
+    );
   }
-  return value.replace(/\/+$/, "");
+
+  const requiredFields = [
+    "apiKey",
+    "authDomain",
+    "databaseURL",
+    "projectId",
+    "appId",
+  ];
+  if (
+    !firebaseConfig ||
+    requiredFields.some(
+      (field) =>
+        typeof firebaseConfig[field] !== "string" ||
+        !firebaseConfig[field] ||
+        /\s/.test(firebaseConfig[field]),
+    ) ||
+    !URL.canParse(firebaseConfig.databaseURL) ||
+    new URL(firebaseConfig.databaseURL).protocol !== "https:"
+  ) {
+    throw new Error(
+      "FIREBASE_COMPILER_CONFIG must contain valid Firebase web app settings and an HTTPS databaseURL",
+    );
+  }
+
+  return {
+    "process.env.FIREBASE_COMPILER_CONFIG": JSON.stringify(
+      JSON.stringify(firebaseConfig),
+    ),
+    // The bundled Threshold sound module still uses this name.
+    "process.env.FIREBASE_API_KEY": JSON.stringify(
+      process.env.FIREBASE_API_KEY_SOUND || "",
+    ),
+  };
 };
 
 const validateDeploymentId = (value) => {
@@ -246,14 +279,9 @@ module.exports = (env) => {
             redirect_uri("http%3A%2F%2Flocalhost%3A5500%2Fredirect"),
           ),
           "process.env.GITHUB_PAT": JSON.stringify(""),
-          "process.env.FIREBASE_API_KEY": JSON.stringify(
-            process.env.FIREBASE_API_KEY || "",
-          ),
+          ...compilerFirebaseDefinitions(),
           "process.env.FIREBASE_API_KEY_SOUND": JSON.stringify(
             process.env.FIREBASE_API_KEY_SOUND || "",
-          ),
-          "process.env.FIREBASE_DATABASE_URL": JSON.stringify(
-            requireFirebaseDatabaseUrl(true),
           ),
           "process.env.SENTRY_DSN": JSON.stringify(
             process.env.SENTRY_DSN || "",
@@ -326,6 +354,10 @@ module.exports = (env) => {
             __dirname,
             "tests/e2e/fixtures/gitlabBoundary.js",
           ),
+          "./components/prolificPersistence": path.resolve(
+            __dirname,
+            "tests/e2e/fixtures/gitlabBoundary.js",
+          ),
           "./components/firebase": path.resolve(
             __dirname,
             "tests/e2e/fixtures/firebaseBoundary.js",
@@ -363,14 +395,9 @@ module.exports = (env) => {
             redirect_uri("https%3A%2F%2Feasyeyes.app%2Fredirect"),
           ),
           "process.env.GITHUB_PAT": JSON.stringify(""),
-          "process.env.FIREBASE_API_KEY": JSON.stringify(
-            process.env.FIREBASE_API_KEY || "",
-          ),
+          ...compilerFirebaseDefinitions(),
           "process.env.FIREBASE_API_KEY_SOUND": JSON.stringify(
             process.env.FIREBASE_API_KEY_SOUND || "",
-          ),
-          "process.env.FIREBASE_DATABASE_URL": JSON.stringify(
-            requireFirebaseDatabaseUrl(),
           ),
           "process.env.SENTRY_DSN": JSON.stringify(
             process.env.SENTRY_DSN || "",

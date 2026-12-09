@@ -61,6 +61,29 @@ const baseProps = {
   completedSteps: [],
 };
 
+it.each([
+  [null, "Connect to Prolific"],
+  ["saved-token", "Change Prolific token"],
+])(
+  "shows token guidance after the lookup settles (%s)",
+  (prolificToken, button) => {
+    const message =
+      /failed to connect, please check if your prolific token is correct/i;
+    const { rerender } = render(
+      <StatusLines
+        {...baseProps}
+        prolificToken={prolificToken}
+        prolificAccount={undefined}
+      />,
+    );
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+
+    rerender(<StatusLines {...baseProps} prolificToken={prolificToken} />);
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: button })).toBeInTheDocument();
+  },
+);
+
 it("omits the phrase-analysis status row and download button even when a report exists", () => {
   const phraseAnalysis = {
     schemaVersion: 1,

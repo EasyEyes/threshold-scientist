@@ -1,3 +1,7 @@
+jest.mock("../components/prolificPersistence", () => ({
+  getProlificStudyConfig: jest.fn(),
+  getRecruitmentServiceConfig: jest.fn(),
+}));
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import App, { normalizeRecruitmentInformation } from "../App";
@@ -19,6 +23,10 @@ jest.mock("sweetalert2", () => ({
   close: jest.fn(),
 }));
 
+jest.mock("../components/prolificToken", () => ({
+  getProlificToken: jest.fn(),
+}));
+
 jest.mock("../Step", () => () => null);
 jest.mock("../StatusLines", () => () => null);
 
@@ -30,14 +38,11 @@ jest.mock("../../threshold/preprocess/gitlabUtils", () => ({
   getCompatibilityRequirementsForProject: jest.fn(),
   getExperimentStatus: jest.fn(),
   getOriginalFileNameForProject: jest.fn(),
-  getRecruitmentServiceConfig: jest.fn(),
   getDurationForProject: jest.fn(),
   getLanguageInfoForProject: jest.fn(async () => ({
     language: "en",
     phrasesColumnName: "",
   })),
-  getProlificStudyConfig: jest.fn(),
-  getProlificStudyId: jest.fn(),
   getDataFolderCsvLength: jest.fn(),
   runExperiment: jest.fn(),
   getAllProjects: jest.fn(),
@@ -62,11 +67,6 @@ jest.mock("../components/firebase", () => ({
 jest.mock("../components/prolificIntegration", () => ({
   getProlificAccount: jest.fn(),
   getProlificStudySubmissions: jest.fn(),
-}));
-
-jest.mock("../../threshold/preprocess/prolificMetadata", () => ({
-  clearProlificMetadataCache: jest.fn(),
-  prefetchProlificParticipantGroups: jest.fn(() => Promise.resolve([])),
 }));
 
 jest.mock("../../threshold/components/compatibilityCheck", () => ({
@@ -144,6 +144,97 @@ it("records a compile using the browser UUID API with Firebase 13", async () => 
   }
 });
 
+describe("loading the Prolific account on Compiler login", () => {
+  const { getProlificToken } = require("../components/prolificToken");
+  const { getProlificAccount } = require("../components/prolificIntegration");
+  const user = { id: 1 };
+  const account = { name: "Test Researcher", email: "researcher@example.com" };
+  let app;
+
+  beforeEach(() => {
+    getProlificToken.mockReset();
+    getProlificAccount.mockReset();
+    app = new App({});
+    app.setState = (update) => {
+      app.state = { ...app.state, ...update };
+    };
+  });
+
+  it.each([undefined, "saved-token"])(
+    "loads the account for a saved token with login argument %s",
+    async (loginToken) => {
+      getProlificToken.mockResolvedValue("saved-token");
+      getProlificAccount.mockResolvedValue(account);
+
+      await app.handleLogin(user, Promise.resolve({}), "access", loginToken);
+
+      expect(getProlificAccount).toHaveBeenCalledTimes(1);
+      expect(getProlificAccount).toHaveBeenCalledWith("saved-token");
+      expect(app.state.prolificToken).toBe("saved-token");
+      expect(app.state.prolificAccount).toEqual(account);
+      expect(getProlificToken).toHaveBeenCalledTimes(loginToken ? 0 : 1);
+    },
+  );
+
+  it("skips the account lookup when no token is stored", async () => {
+    getProlificToken.mockResolvedValue("");
+
+    await app.handleLogin(user, Promise.resolve({}), "access");
+
+    expect(getProlificToken).toHaveBeenCalledWith(user);
+    expect(getProlificAccount).not.toHaveBeenCalled();
+    expect(app.state.prolificToken).toBeNull();
+    expect(app.state.prolificAccount).toBeNull();
+  });
+
+  it("keeps the saved token when the account lookup fails", async () => {
+    getProlificToken.mockResolvedValue("saved-token");
+    getProlificAccount.mockResolvedValue({ detail: "Invalid token" });
+
+    await app.handleLogin(user, Promise.resolve({}), "access");
+
+    expect(app.state.prolificToken).toBe("saved-token");
+    expect(app.state.prolificAccount).toBeNull();
+  });
+
+  it("ignores a saved token that arrives after a token change", async () => {
+    let resolveSavedToken;
+    getProlificToken.mockReturnValue(
+      new Promise((resolve) => (resolveSavedToken = resolve)),
+    );
+    getProlificAccount.mockResolvedValue(account);
+
+    const login = app.handleLogin(user, Promise.resolve({}), "access");
+    await waitFor(() => expect(getProlificToken).toHaveBeenCalledWith(user));
+    await app.handleUploadProlificToken("new-token");
+    resolveSavedToken("saved-token");
+    await login;
+
+    expect(getProlificAccount.mock.calls).toEqual([["new-token"]]);
+    expect(app.state.prolificToken).toBe("new-token");
+    expect(app.state.prolificAccount).toEqual(account);
+  });
+
+  it("ignores a login account response after the user changes", async () => {
+    let resolveAccount;
+    getProlificToken.mockResolvedValue("saved-token");
+    getProlificAccount.mockReturnValue(
+      new Promise((resolve) => (resolveAccount = resolve)),
+    );
+
+    const login = app.handleLogin(user, Promise.resolve({}), "access");
+    await waitFor(() =>
+      expect(getProlificAccount).toHaveBeenCalledWith("saved-token"),
+    );
+    app.handleUpdateUser({ id: 2 });
+    resolveAccount(account);
+    await login;
+
+    expect(app.state.prolificToken).toBeNull();
+    expect(app.state.prolificAccount).toBeUndefined();
+  });
+});
+
 describe("normalizeRecruitmentInformation", () => {
   it("uses empty recruitment metadata when an experiment repository has no files", () => {
     expect(normalizeRecruitmentInformation(null)).toEqual({
@@ -181,7 +272,6 @@ describe("App - handleSetActivateExperiment", () => {
       getDurationForProject,
       getExperimentStatus,
       getOriginalFileNameForProject,
-      getRecruitmentServiceConfig,
     } = require("../../threshold/preprocess/gitlabUtils");
     getExperimentStatus.mockResolvedValue("INACTIVE");
     Swal.fire.mockImplementation(async ({ didOpen }) => {
@@ -210,7 +300,9 @@ describe("App - handleSetActivateExperiment", () => {
     expect(getDurationForProject).not.toHaveBeenCalled();
     expect(getCompatibilityRequirementsForProject).not.toHaveBeenCalled();
     expect(getOriginalFileNameForProject).not.toHaveBeenCalled();
-    expect(getRecruitmentServiceConfig).not.toHaveBeenCalled();
+    expect(
+      require("../components/prolificPersistence").getRecruitmentServiceConfig,
+    ).not.toHaveBeenCalled();
     expect(getExperimentStatus).toHaveBeenCalledWith(fakeThis.state.user, {
       id: emptyExperiment.id,
     });
@@ -258,6 +350,7 @@ describe("empty repository view lifecycle", () => {
       },
       setState: jest.fn(),
       setModeToRun: jest.fn(),
+      refreshProlificAccess: jest.fn(),
     };
 
     await Running.prototype.componentDidMount.call(fakeThis);
@@ -726,23 +819,134 @@ describe("App - footnote suppression while compiler errors show", () => {
     );
   });
 
-  it("clears the Prolific metadata cache when the user changes", () => {
+  it.each([
+    { prolificWorkspaceProjectId: "project-B" },
+    { _prolific2CompletionPathAddToGroup: "differentGroup" },
+    { prolificWorkspaceProjectId: "PROJECT-A" },
+  ])(
+    "G7 does not transfer compiled IDs after changed group context %j",
+    (patch) => {
+      const {
+        setProlificGroupResolution,
+        getProlificGroupResolution,
+      } = require("../components/prolificMetadata");
+      const experiment = {
+        _prolific2CompletionPathAddToGroup: "testGroup",
+        prolificWorkspaceProjectId: "project-a",
+      };
+      const app = new App({});
+      app.state = {
+        ...app.state,
+        user: { currentExperiment: experiment },
+        prolificToken: "token",
+      };
+      app.setState = (update) => {
+        app.state = { ...app.state, ...update };
+      };
+      setProlificGroupResolution(experiment, "token", {
+        completionId: "group-1",
+      });
+      app.handleSetExperiment(patch);
+      expect(
+        getProlificGroupResolution(app.state.user.currentExperiment, "token"),
+      ).toBeUndefined();
+    },
+  );
+
+  it("G1 carries transient compiled IDs through upload completion without serializing them", () => {
     const {
-      clearProlificMetadataCache,
-    } = require("../../threshold/preprocess/prolificMetadata");
-    const ref = React.createRef();
-    render(<App ref={ref} />);
-
-    ref.current.handleUpdateUser({ id: "different-user" });
-
-    expect(clearProlificMetadataCache).toHaveBeenCalled();
+      setProlificGroupResolution,
+      getProlificGroupResolution,
+    } = require("../components/prolificMetadata");
+    const experiment = {
+      _prolific2CompletionPathAddToGroup: "testGroup",
+      prolificWorkspaceProjectId: "opaque-project",
+    };
+    const app = new App({});
+    app.state = {
+      ...app.state,
+      user: { currentExperiment: experiment },
+      prolificToken: "token",
+    };
+    app.setState = (update) => {
+      app.state = { ...app.state, ...update };
+    };
+    setProlificGroupResolution(experiment, "token", {
+      completionId: "group-1",
+    });
+    global.BroadcastChannel = jest.fn(() => ({ postMessage: jest.fn() }));
+    app.handleGetNewRepo(
+      { id: 7, path: "study" },
+      "https://run.example/study",
+      "https://service.example/study",
+    );
+    expect(
+      getProlificGroupResolution(app.state.currentProlificConfig, "token"),
+    ).toEqual({ completionId: "group-1" });
+    expect(JSON.stringify(app.state.currentProlificConfig)).not.toContain(
+      "group-1",
+    );
   });
 
-  it("prefetches participant groups without waiting for the Prolific account", async () => {
+  it("G7 clears transient IDs when the EasyEyes account changes", () => {
+    const {
+      setProlificGroupResolution,
+      getProlificGroupResolution,
+    } = require("../components/prolificMetadata");
+    const experiment = { _prolific2CompletionPathAddToGroup: "testGroup" };
+    const app = new App({});
+    app.state = {
+      ...app.state,
+      user: { id: 1, currentExperiment: experiment },
+      prolificToken: "token",
+      currentProlificConfig: experiment,
+    };
+    app.setState = (update) => {
+      app.state = { ...app.state, ...update };
+    };
+    setProlificGroupResolution(experiment, "token", {
+      completionId: "group-1",
+    });
+    app.handleUpdateUser({ id: 2, currentExperiment: {} });
+    expect(getProlificGroupResolution(experiment, "token")).toBeUndefined();
+  });
+
+  it("G7 changes credentials immediately and ignores older account responses", async () => {
     const { getProlificAccount } = require("../components/prolificIntegration");
     const {
-      prefetchProlificParticipantGroups,
-    } = require("../../threshold/preprocess/prolificMetadata");
+      setProlificGroupResolution,
+      getProlificGroupResolution,
+    } = require("../components/prolificMetadata");
+    const pending = [];
+    getProlificAccount.mockImplementation(
+      () => new Promise((resolve) => pending.push(resolve)),
+    );
+    const experiment = { _prolific2CompletionPathAddToGroup: "testGroup" };
+    const app = new App({});
+    app.state = {
+      ...app.state,
+      user: { currentExperiment: experiment },
+      currentProlificConfig: experiment,
+      prolificToken: "a",
+    };
+    app.setState = (update) => {
+      app.state = { ...app.state, ...update };
+    };
+    setProlificGroupResolution(experiment, "a", { completionId: "group-1" });
+    const first = app.handleUploadProlificToken("b");
+    expect(app.state.prolificToken).toBe("b");
+    const second = app.handleUpdateProlificToken("a");
+    pending[1]({ id: "new-account", email: "new@example.com" });
+    await second;
+    pending[0]({ id: "old-account", email: "old@example.com" });
+    await first;
+    expect(app.state.prolificToken).toBe("a");
+    expect(app.state.prolificAccount.id).toBe("new-account");
+    expect(getProlificGroupResolution(experiment, "a")).toBeUndefined();
+  });
+
+  it("does not request participant groups on token update", async () => {
+    const { getProlificAccount } = require("../components/prolificIntegration");
     let resolveAccount;
     getProlificAccount.mockReturnValue(
       new Promise((resolve) => (resolveAccount = resolve)),
@@ -752,9 +956,11 @@ describe("App - footnote suppression while compiler errors show", () => {
 
     const update = ref.current.handleUpdateProlificToken("prolific-token");
     await Promise.resolve();
-    expect(prefetchProlificParticipantGroups).toHaveBeenCalledWith(
-      "prolific-token",
-    );
+    expect(
+      global.fetch.mock.calls.some(([url]) =>
+        String(url).includes("participant-groups"),
+      ),
+    ).toBe(false);
 
     resolveAccount({ id: "account-1" });
     await update;

@@ -47,6 +47,8 @@ const prolificStudyConfigFields = [
   "_prolific4Vision",
   "_prolific4VisionCorrection",
   "prolificWorkspaceProjectId",
+  "participantRecruitmentServiceName",
+  "prolificSettingsValidated",
 ];
 
 export const createProlificStudyConfig = (

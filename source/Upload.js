@@ -1,3 +1,8 @@
+import {
+  createProlificExperimentUrl,
+  createProlificStudyConfig,
+  PROLIFIC_STUDY_CONFIG_PATH,
+} from "./components/prolificStudyConfig";
 import React, { Component, createRef } from "react";
 
 import { createPavloviaExperiment } from "../threshold/preprocess/gitlabUtils";
@@ -45,16 +50,38 @@ export default class Upload extends Component {
       projectName: this.props.projectName,
     });
     if (e !== null) e.target.setAttribute("disabled", true);
+    const { user } = this.props;
+    const experiment = user.currentExperiment;
     let uploadSucceeded = false;
     try {
       uploadSucceeded = Boolean(
         await createPavloviaExperiment(
-          this.props.user,
+          user,
           this.props.projectName,
-          this.props.functions.handleGetNewRepo,
+          (...args) => {
+            if (
+              this.props.user === user &&
+              user.currentExperiment === experiment
+            )
+              this.props.functions.handleGetNewRepo(...args);
+          },
           this.props.isCompiledFromArchiveBool,
           this.props.archivedZip,
           operation,
+          (url) => [
+            {
+              action: "create",
+              file_path: PROLIFIC_STUDY_CONFIG_PATH,
+              content: JSON.stringify(
+                createProlificStudyConfig(experiment, {
+                  experimentUrl: createProlificExperimentUrl(url),
+                }),
+                null,
+                2,
+              ),
+            },
+          ],
+          ["ProlificStudyId.txt", "recruitmentServiceConfig.csv"],
         ),
       );
       if (uploadSucceeded) {

@@ -20,8 +20,16 @@ export default defineConfig({
   expect: { toHaveScreenshot: { animations: "disabled" } },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command:
-      "FIREBASE_DATABASE_URL=https://easyeyes-e2e.firebaseio.com npm start -- --env=e2e",
+    command: "npm start -- --env=e2e",
+    env: {
+      FIREBASE_COMPILER_CONFIG: JSON.stringify({
+        apiKey: "e2e-test-key",
+        authDomain: "easyeyes-e2e.firebaseapp.com",
+        databaseURL: "https://easyeyes-e2e.firebaseio.com",
+        projectId: "easyeyes-e2e",
+        appId: "e2e-test-app",
+      }),
+    },
     url: "http://127.0.0.1:5510/compiler/",
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
