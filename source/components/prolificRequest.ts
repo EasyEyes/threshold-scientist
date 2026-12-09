@@ -1,11 +1,42 @@
-import {
-  parseRetryAfterMs,
-  waitForRetryDelay,
-} from "../../threshold/preprocess/retry";
+import { parseRetryAfterMs } from "../../threshold/preprocess/retry";
 
 const MAX_PROLIFIC_FETCHES = 6;
-const GET_TIMEOUT_MS = 15_000;
+const GET_TIMEOUT_MS = 25_000;
 const MAX_BACKOFF_MS = 60_000;
+const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
+
+const callerAbortError = (signal?: AbortSignal | null) =>
+  signal?.reason ??
+  Object.assign(new Error("Request cancelled by caller"), {
+    name: "AbortError",
+  });
+
+const waitForProlificRetry = (
+  delayMs: number,
+  signal: AbortSignal | null | undefined,
+  retryOnReconnect: boolean,
+): Promise<void> => {
+  if (signal?.aborted) return Promise.reject(callerAbortError(signal));
+  const browser = retryOnReconnect ? globalThis.window : undefined;
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timer);
+      browser?.removeEventListener("online", done);
+      signal?.removeEventListener("abort", abort);
+    };
+    const done = () => {
+      cleanup();
+      resolve();
+    };
+    const abort = () => {
+      cleanup();
+      reject(callerAbortError(signal));
+    };
+    const timer = setTimeout(done, delayMs);
+    browser?.addEventListener("online", done);
+    signal?.addEventListener("abort", abort, { once: true });
+  });
+};
 
 /**
  * Prolific's documented GET policy: Retry-After when supplied, otherwise 1 s
@@ -20,11 +51,6 @@ export const prolificRequest = async (
   if (method !== "GET") return fetch(url, options);
 
   const callerSignal = options.signal;
-  const callerAbortError = () =>
-    callerSignal?.reason ??
-    Object.assign(new Error("Request cancelled by caller"), {
-      name: "AbortError",
-    });
   let backoffAttempt = 0;
   const nextBackoff = () => {
     const base = Math.min(1000 * 2 ** backoffAttempt, MAX_BACKOFF_MS);
@@ -33,46 +59,45 @@ export const prolificRequest = async (
   };
 
   for (let fetchCount = 1; fetchCount <= MAX_PROLIFIC_FETCHES; fetchCount++) {
-    if (callerSignal?.aborted) throw callerAbortError();
+    if (callerSignal?.aborted) throw callerAbortError(callerSignal);
     const controller = new AbortController();
     const abort = () => controller.abort(callerSignal?.reason);
-    if (callerSignal?.aborted) abort();
-    else
-      callerSignal?.addEventListener("abort", abort, {
-        once: true,
-      });
+    callerSignal?.addEventListener("abort", abort, { once: true });
     const timer = setTimeout(() => controller.abort(), GET_TIMEOUT_MS);
 
+    let response: Response | undefined;
     try {
-      let response: Response;
-      try {
-        response = await fetch(url, {
-          ...options,
-          signal: controller.signal,
-        });
-      } catch (error) {
-        if (callerSignal?.aborted) throw error;
-        const transient =
-          error instanceof TypeError ||
-          (error instanceof DOMException && error.name === "AbortError");
-        if (!transient || fetchCount >= MAX_PROLIFIC_FETCHES) throw error;
-        await waitForRetryDelay(nextBackoff());
-        continue;
-      }
+      response = await fetch(url, { ...options, signal: controller.signal });
+    } catch (error) {
+      if (callerSignal?.aborted) throw callerAbortError(callerSignal);
+      const transient =
+        error instanceof TypeError ||
+        (error instanceof DOMException && error.name === "AbortError");
+      if (!transient || fetchCount >= MAX_PROLIFIC_FETCHES) throw error;
+    } finally {
+      clearTimeout(timer);
+      callerSignal?.removeEventListener("abort", abort);
+    }
 
+    let retryAfter = null;
+    if (response) {
       const transient =
         response.status === 429 ||
         (response.status >= 500 && response.status <= 599);
       if (!transient || fetchCount >= MAX_PROLIFIC_FETCHES) return response;
 
-      const delay =
-        parseRetryAfterMs(response.headers?.get("Retry-After") ?? null) ??
-        nextBackoff();
-      await waitForRetryDelay(delay);
-    } finally {
-      clearTimeout(timer);
-      callerSignal?.removeEventListener("abort", abort);
+      retryAfter = parseRetryAfterMs(
+        response.headers?.get("Retry-After") ?? null,
+      );
+      // Browser timers overflow above this limit and may fire immediately.
+      if (retryAfter !== null && retryAfter > MAX_TIMER_DELAY_MS)
+        return response;
     }
+    await waitForProlificRetry(
+      retryAfter ?? nextBackoff(),
+      callerSignal,
+      retryAfter === null,
+    );
   }
 
   // The bounded loop always returns or throws.
