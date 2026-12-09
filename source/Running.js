@@ -215,9 +215,6 @@ export default class Running extends Component {
       });
       markCompilePhase("activation-requested");
       if (await this.checkPavloviaCredit()) {
-        console.log(
-          `[Pavlovia credit] Not setting study ${activeExperiment.id} to RUNNING: it has no license or assigned credit.`,
-        );
         return;
       }
       result = await runExperiment(
