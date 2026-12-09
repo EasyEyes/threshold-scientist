@@ -493,13 +493,17 @@ test("U02 a rejected token shows recovery and blocks upload before group lookup"
     name: "Prolific token needs attention",
   });
   await expect(
-    tokenAlert.getByText(/Select Change Prolific token/),
+    tokenAlert.getByText(/Click Change Prolific token to enter your token/),
   ).toBeVisible();
+  await expect(
+    tokenAlert
+      .locator("strong")
+      .getByText("Change Prolific token", { exact: true }),
+  ).toHaveCount(2);
   for (const text of [
     "Prolific",
     "Prolific API token",
     "_online1RecruitmentService",
-    "Change Prolific token",
     "?",
   ]) {
     await expect(

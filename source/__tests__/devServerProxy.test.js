@@ -1,17 +1,22 @@
-const ORIGINAL_DATABASE_URL = process.env.FIREBASE_DATABASE_URL;
+const ORIGINAL_FIREBASE_CONFIG = process.env.FIREBASE_COMPILER_CONFIG;
 const ORIGINAL_PROXY_TARGET = process.env.NETLIFY_PROXY_TARGET;
 
 beforeEach(() => {
   jest.resetModules();
-  process.env.FIREBASE_DATABASE_URL =
-    "https://test-local-default-rtdb.firebaseio.com";
+  process.env.FIREBASE_COMPILER_CONFIG = JSON.stringify({
+    apiKey: "test-key",
+    authDomain: "test-local.firebaseapp.com",
+    projectId: "test-local",
+    databaseURL: "https://test-local-default-rtdb.firebaseio.com",
+    appId: "test-app",
+  });
   delete process.env.NETLIFY_PROXY_TARGET;
 });
 
 afterEach(() => {
-  if (ORIGINAL_DATABASE_URL === undefined)
-    delete process.env.FIREBASE_DATABASE_URL;
-  else process.env.FIREBASE_DATABASE_URL = ORIGINAL_DATABASE_URL;
+  if (ORIGINAL_FIREBASE_CONFIG === undefined)
+    delete process.env.FIREBASE_COMPILER_CONFIG;
+  else process.env.FIREBASE_COMPILER_CONFIG = ORIGINAL_FIREBASE_CONFIG;
   if (ORIGINAL_PROXY_TARGET === undefined)
     delete process.env.NETLIFY_PROXY_TARGET;
   else process.env.NETLIFY_PROXY_TARGET = ORIGINAL_PROXY_TARGET;
@@ -38,15 +43,9 @@ test("development server proxies Netlify functions to the deployed backend", () 
   ]);
 });
 
-test("development uses the public RTDB URL when FIREBASE_DATABASE_URL is unset", () => {
-  process.env.FIREBASE_DATABASE_URL = "";
-  const config = developmentConfig();
-  const definePlugin = config.plugins.find(
-    (plugin) => plugin.constructor.name === "DefinePlugin",
-  );
-  expect(definePlugin.definitions["process.env.FIREBASE_DATABASE_URL"]).toBe(
-    JSON.stringify("https://easyeyes-compiler-default-rtdb.firebaseio.com"),
-  );
+test("development requires the compiler Firebase config", () => {
+  process.env.FIREBASE_COMPILER_CONFIG = "";
+  expect(developmentConfig).toThrow("FIREBASE_COMPILER_CONFIG is required");
 });
 
 test("development proxy honors NETLIFY_PROXY_TARGET", () => {

@@ -32,7 +32,14 @@ const compile = (config) =>
 describe("compiler deployment build", () => {
   const originalDeployId = process.env.DEPLOY_ID;
   const originalContext = process.env.CONTEXT;
-  const originalFirebaseDatabaseUrl = process.env.FIREBASE_DATABASE_URL;
+  const originalFirebaseConfig = process.env.FIREBASE_COMPILER_CONFIG;
+  const buildFirebaseConfig = {
+    apiKey: "test-key",
+    authDomain: "test-staging.firebaseapp.com",
+    projectId: "test-staging",
+    databaseURL: "https://test-staging-default-rtdb.firebaseio.com",
+    appId: "test-app",
+  };
 
   it("ensures the source index before local compiler start and build", () => {
     const scripts = require("../../package.json").scripts;
@@ -54,6 +61,10 @@ describe("compiler deployment build", () => {
     expect(declaredDependencies).toHaveProperty("exceljs");
   });
 
+  beforeEach(() => {
+    process.env.FIREBASE_COMPILER_CONFIG = JSON.stringify(buildFirebaseConfig);
+  });
+
   afterEach(() => {
     if (originalDeployId === undefined) {
       delete process.env.DEPLOY_ID;
@@ -65,10 +76,10 @@ describe("compiler deployment build", () => {
     } else {
       process.env.CONTEXT = originalContext;
     }
-    if (originalFirebaseDatabaseUrl === undefined) {
-      delete process.env.FIREBASE_DATABASE_URL;
+    if (originalFirebaseConfig === undefined) {
+      delete process.env.FIREBASE_COMPILER_CONFIG;
     } else {
-      process.env.FIREBASE_DATABASE_URL = originalFirebaseDatabaseUrl;
+      process.env.FIREBASE_COMPILER_CONFIG = originalFirebaseConfig;
     }
   });
 
@@ -96,8 +107,6 @@ describe("compiler deployment build", () => {
 
   it("emits matching deployment identity and a content-hashed bundle", async () => {
     process.env.DEPLOY_ID = "deploy-test-123";
-    process.env.FIREBASE_DATABASE_URL =
-      "https://test-staging-default-rtdb.firebaseio.com";
     const outputPath = fs.mkdtempSync(
       path.join(os.tmpdir(), "compiler-deployment-build-"),
     );
@@ -130,19 +139,17 @@ describe("compiler deployment build", () => {
   });
 
   it.each(["production", "deploy-preview"])(
-    "embeds FIREBASE_DATABASE_URL in the %s bundle",
+    "embeds the configured database URL in the %s bundle",
     async (context) => {
       process.env.DEPLOY_ID = `deploy-${context}`;
       process.env.CONTEXT = context;
-      process.env.FIREBASE_DATABASE_URL =
-        "https://test-staging-default-rtdb.firebaseio.com";
       const outputPath = fs.mkdtempSync(
         path.join(os.tmpdir(), "compiler-firebase-build-"),
       );
       const entryPath = path.join(outputPath, "entry.js");
       fs.writeFileSync(
         entryPath,
-        "console.log(process.env.FIREBASE_DATABASE_URL);",
+        "console.log(process.env.FIREBASE_COMPILER_CONFIG);",
       );
       const config = createWebpackConfig({ production: true });
       config.entry = entryPath;
@@ -157,7 +164,7 @@ describe("compiler deployment build", () => {
         .find((file) => /^main\.[a-f0-9]+\.js$/.test(file));
       const bundle = fs.readFileSync(path.join(outputPath, bundleName), "utf8");
 
-      expect(bundle).toContain(process.env.FIREBASE_DATABASE_URL);
+      expect(bundle).toContain(buildFirebaseConfig.databaseURL);
     },
   );
 
@@ -175,6 +182,8 @@ describe("compiler deployment build", () => {
       process.env = {
         ...originalEnv,
         NETLIFY: "true",
+        FIREBASE_API_KEY: "legacy-compiler-key",
+        FIREBASE_API_KEY_SOUND: "speaker-calibration-key",
         CONTEXT: context,
         DEPLOY_ID: "deploy-test",
         FIREBASE_COMPILER_CONFIG: JSON.stringify(firebaseConfig),
@@ -193,6 +202,9 @@ describe("compiler deployment build", () => {
             ),
           ),
         ).toEqual(firebaseConfig);
+        expect(plugin.definitions["process.env.FIREBASE_API_KEY"]).toBe(
+          JSON.stringify("speaker-calibration-key"),
+        );
 
         for (const invalidConfig of [
           undefined,
@@ -214,19 +226,17 @@ describe("compiler deployment build", () => {
     },
   );
 
-  it("rejects a production build without FIREBASE_DATABASE_URL", () => {
+  it("rejects a production build without FIREBASE_COMPILER_CONFIG", () => {
     process.env.DEPLOY_ID = "deploy-test-123";
-    delete process.env.FIREBASE_DATABASE_URL;
+    delete process.env.FIREBASE_COMPILER_CONFIG;
 
     expect(() => createWebpackConfig({ production: true })).toThrow(
-      "FIREBASE_DATABASE_URL is required for compiler builds",
+      "FIREBASE_COMPILER_CONFIG is required",
     );
   });
 
   it("keeps development independent from DEPLOY_ID with a fixed bundle name", () => {
     delete process.env.DEPLOY_ID;
-    process.env.FIREBASE_DATABASE_URL =
-      "https://test-local-default-rtdb.firebaseio.com";
 
     const config = createWebpackConfig({ development: true });
 

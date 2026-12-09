@@ -5,6 +5,7 @@ const webpack = require("webpack");
 const { CleanWebpackPlugin } = require("clean-webpack-plugin");
 const fs = require("fs");
 const path = require("path");
+const { URL } = require("node:url");
 
 // The API and compiler are pinned to the index produced by the same build.
 const readPhraseAnalysisFingerprint = () => {
@@ -38,33 +39,8 @@ const readPhraseAnalysisParameters = () => {
 
 const DEPLOYMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
-const DEVELOPMENT_FIREBASE_DATABASE_URL =
-  "https://easyeyes-compiler-default-rtdb.firebaseio.com";
-
-const requireFirebaseDatabaseUrl = (useDevelopmentDefault = false) => {
-  const value =
-    process.env.FIREBASE_DATABASE_URL ||
-    (useDevelopmentDefault ? DEVELOPMENT_FIREBASE_DATABASE_URL : undefined);
-  if (!value) {
-    throw new Error("FIREBASE_DATABASE_URL is required for compiler builds");
-  }
-  return value.replace(/\/+$/, "");
-};
-
-const compilerFirebaseDefinitions = (development = false) => {
+const compilerFirebaseDefinitions = () => {
   const rawConfig = process.env.FIREBASE_COMPILER_CONFIG;
-  if (rawConfig === undefined && process.env.NETLIFY !== "true") {
-    return {
-      "process.env.FIREBASE_COMPILER_CONFIG": JSON.stringify(""),
-      "process.env.FIREBASE_API_KEY": JSON.stringify(
-        process.env.FIREBASE_API_KEY || "",
-      ),
-      "process.env.FIREBASE_DATABASE_URL": JSON.stringify(
-        requireFirebaseDatabaseUrl(development),
-      ),
-    };
-  }
-
   let firebaseConfig;
   try {
     firebaseConfig = JSON.parse(rawConfig);
@@ -100,6 +76,10 @@ const compilerFirebaseDefinitions = (development = false) => {
   return {
     "process.env.FIREBASE_COMPILER_CONFIG": JSON.stringify(
       JSON.stringify(firebaseConfig),
+    ),
+    // The bundled Threshold sound module still uses this name.
+    "process.env.FIREBASE_API_KEY": JSON.stringify(
+      process.env.FIREBASE_API_KEY_SOUND || "",
     ),
   };
 };
@@ -299,7 +279,7 @@ module.exports = (env) => {
             redirect_uri("http%3A%2F%2Flocalhost%3A5500%2Fredirect"),
           ),
           "process.env.GITHUB_PAT": JSON.stringify(""),
-          ...compilerFirebaseDefinitions(true),
+          ...compilerFirebaseDefinitions(),
           "process.env.FIREBASE_API_KEY_SOUND": JSON.stringify(
             process.env.FIREBASE_API_KEY_SOUND || "",
           ),
