@@ -95,6 +95,58 @@ beforeEach(() => {
 // ── Cycle 1: translatePhraseFileApi is called for a phrase file ───────────────
 
 describe("handleDrop — phrase file detected", () => {
+  it("uploads a pretranslated Numbers phrase file and compiles the selected study", async () => {
+    const XLSX = require("xlsx");
+    const { handleDrop } = require("../components/dropzone");
+    const { userRepoFiles } = require("../../threshold/preprocess/constants");
+    const { isExpTableFile } = require("../../threshold/preprocess/utils");
+    const { translatePhraseFileApi } = require("../components/phraseFileApi");
+    const {
+      createOrUpdateCommonResources,
+    } = require("../../threshold/preprocess/gitlabUtils");
+    const { parsePhraseFile } = require("../components/parsePhraseFile");
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      book,
+      XLSX.utils.aoa_to_sheet([
+        ["~LanguageCode", "en", "fr"],
+        ["Ⓛgreeting", "Hello", "Bonjour"],
+      ]),
+      "Phrases",
+    );
+    const bytes = XLSX.write(book, {
+      type: "array",
+      bookType: "numbers",
+      numbers: require("xlsx/dist/xlsx.zahl"),
+    });
+    const phrases = new File([bytes], "Study.phrases.numbers");
+    phrases.arrayBuffer = async () => bytes;
+    const study = new File(
+      ["_languagePhrasesSpreadsheet,Study.phrases.numbers"],
+      "study.csv",
+    );
+    isExpTableFile.mockReturnValue(true);
+    const onExperiment = jest.fn();
+
+    await handleDrop(
+      MOCK_USER,
+      [phrases, study],
+      jest.fn(),
+      onExperiment,
+      jest.fn(),
+      jest.fn(),
+    );
+
+    expect(translatePhraseFileApi).not.toHaveBeenCalled();
+    expect(createOrUpdateCommonResources).toHaveBeenCalledWith(MOCK_USER, [
+      phrases,
+    ]);
+    expect(userRepoFiles.phrases).toEqual([phrases]);
+    expect(onExperiment).toHaveBeenCalledWith(study);
+    const { phraseTable } = await parsePhraseFile(phrases);
+    expect(phraseTable.get("ⓛgreeting").get("fr")).toBe("Bonjour");
+  });
+
   it("uploads a named *.phrases.xlsx without translating it", async () => {
     const XLSX = require("xlsx");
     const { handleDrop } = require("../components/dropzone");

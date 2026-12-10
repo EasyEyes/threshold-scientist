@@ -11,6 +11,12 @@ import {
 } from "../../threshold/preprocess/fileUtils";
 import { isExpTableFile } from "../../threshold/preprocess/utils";
 import {
+  isPhraseSpreadsheetFileName,
+  isSoundResourceSpreadsheet,
+  isWorkbookSpreadsheetFileName,
+  spreadsheetFormatOf,
+} from "../../threshold/preprocess/spreadsheet/validators";
+import {
   flattenZipEntries,
   isSourceArchiveFileName,
 } from "../../threshold/preprocess/zipUtils";
@@ -100,27 +106,27 @@ const runStep = async (
 
 // Helper function to identify impulse response files by their filename pattern
 const isImpulseResponseFile = (file: File): boolean => {
-  return file.name.match(/\.gainVTime\.(xlsx|csv)$/i) !== null;
+  return isSoundResourceSpreadsheet(file.name, "gainVTime");
 };
 
 // Helper function to identify frequency response files by their filename pattern
 const isFrequencyResponseFile = (file: File): boolean => {
-  return file.name.match(/\.gainVFreq\.(xlsx|csv)$/i) !== null;
+  return isSoundResourceSpreadsheet(file.name, "gainVFreq");
 };
 
 const isTargetSoundListFile = (file: File): boolean => {
-  return file.name.match(/\.targetSoundList\.(xlsx|csv)$/i) !== null;
+  return isSoundResourceSpreadsheet(file.name, "targetSoundList");
 };
 
 // A phrase file is identified by its filename suffix, like the other
 // resource predicates above. The file named in _languagePhrasesSpreadsheet
-// must be a "*.phrases.xlsx".
+// must have a ".phrases.xlsx" or ".phrases.numbers" suffix.
 export const isPhraseFile = (file: File): boolean => {
-  return file.name.match(/\.phrases\.xlsx$/i) !== null;
+  return isPhraseSpreadsheetFileName(file.name);
 };
 
 const isNamedPhraseFile = async (file: File): Promise<boolean> => {
-  if (!/\.xlsx$/i.test(file.name)) return false;
+  if (!isWorkbookSpreadsheetFileName(file.name)) return false;
   try {
     const book = XLSX.read(new Uint8Array(await file.arrayBuffer()), {
       type: "array",
@@ -165,18 +171,21 @@ const classifyDroppedFile = async (file: File): Promise<DroppedFileKind> => {
 };
 
 /**
- * The first column of a csv or xlsx spreadsheet (the parameter column of an
+ * The first column of a spreadsheet (the parameter column of an
  * experiment table). An .xlsx upload is stored in the repository as its first
  * sheet's rows in JSON, under the .xlsx name (fileUtils.readXLSXFile); a
  * workbook a scientist dropped or exported is the real thing.
  */
 const firstColumnOf = async (file: File): Promise<unknown[]> => {
-  if (/\.xlsx$/i.test(file.name)) {
+  const format = spreadsheetFormatOf(file.name);
+  if (format === "xlsx") {
     const text = await file.text();
     if (text.trimStart().startsWith("["))
       return (JSON.parse(text) as unknown[]).map((row) =>
         Array.isArray(row) ? row[0] : undefined,
       );
+  }
+  if (format === "xlsx" || format === "numbers") {
     const book = XLSX.read(new Uint8Array(await file.arrayBuffer()), {
       type: "array",
     });
@@ -210,7 +219,7 @@ export const looksLikeExperimentTable = async (
 };
 
 /**
- * The experiment table among an archive's csv/xlsx entries that are not
+ * The experiment table among an archive's spreadsheet entries that are not
  * resources. A study archive can hold more than one: a phrases spreadsheet
  * need not follow the *.phrases.xlsx naming convention (and one whose Ⓝ rows
  * start late reads as no named-phrase sheet), and a response sheet is known
@@ -246,7 +255,7 @@ export const handleDrop = async (
   const targetSoundListList: File[] = [];
   const phraseFileList: File[] = [];
   const namedPhraseFileList: File[] = [];
-  // Every csv/xlsx that is not a resource; the table is chosen from these
+  // Every spreadsheet that is not a resource; the table is chosen from these
   // once the drop has been read.
   const tableCandidates: File[] = [];
   let experimentFile: File | null = null;
@@ -301,7 +310,7 @@ export const handleDrop = async (
     const zip = await Zip.loadAsync(archivedZip as unknown as File);
     // Read every entry, then distribute them in zip order — never in the
     // order the decompressions happen to complete, which once let the largest
-    // csv/xlsx stand in for the experiment table.
+    // spreadsheet stand in for the experiment table.
     const classified = await Promise.all(
       flattenZipEntries(zip).map(async ({ name, entry }) => {
         const fileObject = new File(
@@ -335,13 +344,17 @@ export const handleDrop = async (
   experimentFile = await chooseExperimentFile(tableCandidates);
   // A study only needs its requested language phrase sheet translated.
   // Standalone phrase uploads still translate the supplied files.
-  const requestedLanguageFile = experimentFile
-    ? await requestedLanguagePhraseFile(experimentFile)
-    : null;
+  const excelPhraseFiles = phraseFileList.filter(
+    (file) => spreadsheetFormatOf(file.name) === "xlsx",
+  );
+  const requestedLanguageFile =
+    experimentFile && excelPhraseFiles.length
+      ? await requestedLanguagePhraseFile(experimentFile).catch(() => "")
+      : null;
   const languagePhraseFiles =
     requestedLanguageFile === null
-      ? phraseFileList
-      : phraseFileList.filter(
+      ? excelPhraseFiles
+      : excelPhraseFiles.filter(
           (file) =>
             file.name.toLowerCase() === requestedLanguageFile.toLowerCase(),
         );
@@ -355,11 +368,19 @@ export const handleDrop = async (
     });
   }
 
-  if (namedPhraseFileList.length > 0) {
-    await createOrUpdateCommonResources(user, namedPhraseFileList);
+  // Numbers language phrases arrive with translations filled in. The
+  // auto-translator edits Excel XML, so upload these workbooks as supplied.
+  const originalPhraseFiles = [
+    ...namedPhraseFileList,
+    ...phraseFileList.filter(
+      (file) => spreadsheetFormatOf(file.name) === "numbers",
+    ),
+  ];
+  if (originalPhraseFiles.length > 0) {
+    await createOrUpdateCommonResources(user, originalPhraseFiles);
     userRepoFiles.phrases = [
       ...(userRepoFiles.phrases || []),
-      ...namedPhraseFileList,
+      ...originalPhraseFiles,
     ];
   }
 

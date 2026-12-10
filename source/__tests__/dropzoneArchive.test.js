@@ -21,6 +21,8 @@ jest.mock("../components/phraseFileApi", () => ({
 }));
 
 import JSZip from "jszip";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   chooseExperimentFile,
   handleDrop,
@@ -205,6 +207,26 @@ describe("handleDrop with a source archive", () => {
     ]);
     const { handleExperimentFile } = await drop(reversed);
     expect(handleExperimentFile.mock.calls[0][0].name).toBe("myExperiment.csv");
+  });
+
+  it("finds a Numbers experiment after another spreadsheet in a source archive", async () => {
+    const numbers = readFileSync(
+      resolve(
+        __dirname,
+        "../../threshold/tests/fixtures/spreadsheets/minimal.numbers",
+      ),
+    );
+    const archive = await archiveOf([
+      ["translations.csv", "ⓛLanguageCode,en\nⓁintro,Hello"],
+      ["myExperiment.numbers", new Uint8Array(numbers)],
+    ]);
+
+    const { handleExperimentFile } = await drop(archive);
+    const [experiment] = handleExperimentFile.mock.calls[0];
+    expect(experiment.name).toBe("myExperiment.numbers");
+    expect(new Uint8Array(await experiment.arrayBuffer())).toEqual(
+      new Uint8Array(numbers),
+    );
   });
 
   it("routes patterned response sheets and *.phrases.xlsx to their lists", async () => {
