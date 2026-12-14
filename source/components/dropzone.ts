@@ -171,7 +171,7 @@ const classifyDroppedFile = async (file: File): Promise<DroppedFileKind> => {
 };
 
 /**
- * The first column of a spreadsheet (the parameter column of an
+ * The first column of a spreadsheet's first sheet (the parameter column of an
  * experiment table). An .xlsx upload is stored in the repository as its first
  * sheet's rows in JSON, under the .xlsx name (fileUtils.readXLSXFile); a
  * workbook a scientist dropped or exported is the real thing.
@@ -185,7 +185,7 @@ const firstColumnOf = async (file: File): Promise<unknown[]> => {
         Array.isArray(row) ? row[0] : undefined,
       );
   }
-  if (format === "xlsx" || format === "numbers") {
+  if (format === "xlsx" || format === "numbers" || format === "ods") {
     const book = XLSX.read(new Uint8Array(await file.arrayBuffer()), {
       type: "array",
     });
