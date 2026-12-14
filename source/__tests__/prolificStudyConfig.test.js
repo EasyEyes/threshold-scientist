@@ -34,3 +34,21 @@ describe("createProlificExperimentUrl", () => {
     );
   });
 });
+
+it.each([
+  "Standard sample",
+  "Balanced sample",
+  "Representative sample UK",
+  "Representative sample US",
+])(
+  "preserves distribution %s through saved configuration JSON",
+  (distribution) => {
+    const saved = createProlificStudyConfig({
+      _prolific3StudyDistribution: distribution,
+      _prolific3Location: "UK",
+    });
+    const reopened = JSON.parse(JSON.stringify(saved));
+    expect(createProlificStudyConfig(reopened)).toEqual(saved);
+    expect(reopened._prolific3StudyDistribution).toBe(distribution);
+  },
+);

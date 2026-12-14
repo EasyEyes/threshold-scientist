@@ -685,6 +685,35 @@ export const prolificCreateDraft = async (
     });
   }
 
+  const distribution = prolificConfig._prolific3StudyDistribution;
+  const representativeCountry =
+    distribution === "Representative sample UK"
+      ? "UK"
+      : distribution === "Representative sample US"
+      ? "USA"
+      : undefined;
+  const location = prolificConfig._prolific3Location?.trim();
+  const explicitLocation = location && location !== "All countries available";
+  if (distribution === "Representative sample") {
+    throw new Error(
+      '_prolific3StudyDistribution "Representative sample" is retired. Select "Representative sample UK" or "Representative sample US".',
+    );
+  }
+  if (
+    representativeCountry &&
+    explicitLocation &&
+    location !== representativeCountry
+  ) {
+    throw new Error(
+      `_prolific3StudyDistribution is "${distribution}", but _prolific3Location is "${location}". Enter "${representativeCountry}", leave the location blank, or use "All countries available". To sample another country, change _prolific3StudyDistribution.`,
+    );
+  }
+  if (distribution === "Balanced sample" && filterSetId) {
+    throw new Error(
+      '_prolific3StudyDistribution "Balanced sample" cannot be combined with _prolific2ScreenerSet: inline quotas cannot accompany filter_set_id. Clear the screener set or select "Standard sample".',
+    );
+  }
+
   const payload = {
     name:
       prolificConfig.titleOfStudy && prolificConfig.titleOfStudy !== ""
@@ -747,16 +776,17 @@ export const prolificCreateDraft = async (
         ),
     ...(filterSetId ? { filter_set_id: filterSetId } : {}),
     project: prolificConfig.prolificWorkspaceProjectId ?? undefined,
-    selected_location: findProlificLocationAttributes(
-      prolificConfig._prolific3Location,
-    ),
-    ...(prolificConfig._prolific3StudyDistribution &&
-    prolificConfig._prolific3StudyDistribution !== "Standard sample"
+    ...(!representativeCountry || explicitLocation
       ? {
-          naivety_distribution_rate:
-            prolificConfig._prolific3StudyDistribution === "Balanced sample"
-              ? 0.5
-              : 0,
+          selected_location: findProlificLocationAttributes(
+            prolificConfig._prolific3Location,
+          ),
+        }
+      : {}),
+    ...(representativeCountry
+      ? {
+          study_type:
+            representativeCountry === "UK" ? "UK_REP_SAMPLE" : "US_REP_SAMPLE",
         }
       : {}),
     ...(prolificConfig._prolific2StudyLabel &&
@@ -769,6 +799,15 @@ export const prolificCreateDraft = async (
         }
       : {}),
   };
+
+  if (distribution === "Balanced sample") {
+    payload.study_type = "QUOTA";
+    payload.filters.push({
+      filter_id: "sex",
+      selected_values: ["0", "1"],
+      weightings: { 0: 1, 1: 1 },
+    });
+  }
 
   assertCurrent();
   beforeDraftWrite?.();
