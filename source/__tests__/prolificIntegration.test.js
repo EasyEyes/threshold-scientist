@@ -91,6 +91,75 @@ describe("Prolific Integration - New Parameters", () => {
     return JSON.parse(postCall[1].body);
   };
 
+  describe("study distribution regression", () => {
+    it.each([
+      ["Representative sample UK", "UK", "UK_REP_SAMPLE"],
+      ["Representative sample US", "USA", "US_REP_SAMPLE"],
+      ["Representative sample UK", undefined, "UK_REP_SAMPLE"],
+      ["Representative sample UK", "", "UK_REP_SAMPLE"],
+      ["Representative sample US", undefined, "US_REP_SAMPLE"],
+      ["Representative sample US", "All countries available", "US_REP_SAMPLE"],
+      ["Representative sample US", "", "US_REP_SAMPLE"],
+      ["Representative sample UK", "All countries available", "UK_REP_SAMPLE"],
+    ])(
+      "maps %s with location %s",
+      async (distribution, location, studyType) => {
+        Object.assign(mockUser.currentExperiment, {
+          _prolific3StudyDistribution: distribution,
+          _prolific3Location: location,
+          _participantsHowMany: "300",
+        });
+        await prolificCreateDraft(
+          mockUser,
+          mockInternalName,
+          mockCompletionCode,
+          mockIncompatibleCode,
+          mockAbortedCode,
+          mockToken,
+        );
+        const payload = getDraftRequestBody();
+        expect(payload.study_type).toBe(studyType);
+        expect(payload).not.toHaveProperty("naivety_distribution_rate");
+        if (location === "UK" || location === "USA") {
+          expect(payload.selected_location).toBeDefined();
+          expect(payload.filters).toContainEqual(
+            expect.objectContaining({
+              filter_id: "current-country-of-residence",
+            }),
+          );
+        } else {
+          expect(payload).not.toHaveProperty("selected_location");
+          expect(payload.filters).not.toContainEqual(
+            expect.objectContaining({
+              filter_id: "current-country-of-residence",
+            }),
+          );
+        }
+      },
+    );
+    it("uses inline Sex quotas for Balanced sample", async () => {
+      mockUser.currentExperiment._prolific3StudyDistribution =
+        "Balanced sample";
+      await prolificCreateDraft(
+        mockUser,
+        mockInternalName,
+        mockCompletionCode,
+        mockIncompatibleCode,
+        mockAbortedCode,
+        mockToken,
+      );
+      const payload = getDraftRequestBody();
+      expect(payload.study_type).toBe("QUOTA");
+      expect(payload).not.toHaveProperty("naivety_distribution_rate");
+      expect(payload.filters).toContainEqual(
+        expect.objectContaining({
+          filter_id: "sex",
+          weightings: { 0: 1, 1: 1 },
+        }),
+      );
+    });
+  });
+
   it("uses the selected project for screener and participant group lookups", async () => {
     Object.assign(mockUser.currentExperiment, {
       prolificWorkspaceProjectId: "project-123",
