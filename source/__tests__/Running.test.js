@@ -87,6 +87,67 @@ const setEligible = (running) => {
 
 describe("Pavlovia activation", () => {
   it.each(["compiler", "studio"])(
+    "shows the unavailable dialog after five 404s and allows a %s retry",
+    async (source) => {
+      jest.useFakeTimers();
+      const originalFetch = global.fetch;
+      const fetchReady = (global.fetch = jest.fn());
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+      const markRunning = jest.fn();
+      const running = new Running({
+        newRepo: true,
+        activeExperiment: { id: 42, name: "compiled-study" },
+        projectName: "compiled-study",
+        user: {
+          username: "scientist",
+          currentExperiment: { experimentUrl: "https://example.test" },
+        },
+        functions: {
+          handleSetProjectList: jest.fn(),
+          handleSetExperimentStatus: markRunning,
+        },
+      });
+      jest.spyOn(running, "setState").mockImplementation((update) => {
+        Object.assign(running.state, update);
+      });
+      getAllProjects.mockResolvedValue([]);
+      getPavloviaNeedsCredit.mockResolvedValue(false);
+      runExperiment.mockResolvedValue({ newStatus: "RUNNING" });
+      fetchReady.mockResolvedValue({ status: 404, ok: false });
+
+      try {
+        beginCompile(source);
+        if (source === "studio") showFastCompileProgress("compile");
+        const activation = running.setModeToRun();
+        await jest.advanceTimersByTimeAsync(60000);
+        expect(fetchReady).toHaveBeenCalledTimes(5);
+        await activation;
+        expect(Swal.getTitle().textContent).toBe("Experiment unavailable");
+        expect(markRunning).not.toHaveBeenCalled();
+        expect(running._isActivating).toBe(false);
+
+        Swal.close();
+        beginCompile(source);
+        fetchReady.mockResolvedValue({
+          status: 200,
+          ok: true,
+          text: async () => "<html>Ready</html>",
+        });
+        const retry = running.setModeToRun();
+        await jest.advanceTimersByTimeAsync(60000);
+        await retry;
+        expect(markRunning).toHaveBeenCalledWith("RUNNING");
+      } finally {
+        Swal.close();
+        global.fetch = originalFetch;
+        warn.mockRestore();
+        getPavloviaNeedsCredit.mockReset();
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  it.each(["compiler", "studio"])(
     "records a credit rejection after a %s activation, with no dialog left open",
     async (source) => {
       beginCompile(source);

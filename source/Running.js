@@ -314,10 +314,13 @@ export default class Running extends Component {
             steadyPolling ? tries - steadyPolling.forTries : tries,
           );
 
+    const maxConsecutiveNotFound = 5;
+    let consecutiveNotFound = 0;
+    let attempts = 0;
     for (let tries = 0; tries < maxTries; tries++) {
+      attempts++;
       try {
-        const silentMode = tries !== maxTries - 1;
-        await this.checkPavloviaReady(silentMode);
+        await this.checkPavloviaReady(true);
         if (newRepo) {
           functions.handleSetExperimentStatus("RUNNING");
         } else {
@@ -330,22 +333,34 @@ export default class Running extends Component {
             "[Pavlovia activation] Pavlovia accepted RUNNING, but the study page is not available yet; still checking.",
             error?.message,
           );
-        if (tries === maxTries - 1) {
+        consecutiveNotFound =
+          error?.status === 404 ? consecutiveNotFound + 1 : 0;
+        if (
+          tries === maxTries - 1 ||
+          consecutiveNotFound >= maxConsecutiveNotFound
+        ) {
+          if (consecutiveNotFound > 0) this.showPavloviaUnavailable();
           captureError(error, "Pavlovia Readiness Check", {
             step: "checkPavloviaReady",
-            tries: tries,
-            maxTries: maxTries,
+            tries,
+            maxTries,
           });
+          break;
         }
-        // Single delay using exponential backoff only
-        if (tries !== maxTries - 1) {
-          await new Promise((res) => setTimeout(res, retryDelayMs(tries)));
-        }
+        await new Promise((res) => setTimeout(res, retryDelayMs(tries)));
       }
     }
     throw new Error(
-      `Failed to verify Pavlovia is ready, after ${maxTries} attempts`,
+      `Failed to verify Pavlovia is ready, after ${attempts} attempts`,
     );
+  }
+
+  showPavloviaUnavailable() {
+    Swal.fire({
+      title: `Experiment unavailable`,
+      text: `Pavlovia makes each experiment unavailable unless you either have an institutional license or you have assigned tokens to that experiment, and the experiment is in the RUNNING state. If this is due to temporary internet outage, you might succeed if you try again.`,
+      confirmButtonColor: "#666",
+    });
   }
 
   checkPavloviaReady(silentMode = false) {
@@ -369,14 +384,12 @@ export default class Running extends Component {
               });
             else if (!this.state.useLowercaseProjectName)
               this.setState({ useLowercaseProjectName: true });
-            if (!silentMode) {
-              Swal.fire({
-                title: `Experiment unavailable`,
-                text: `Pavlovia makes each experiment unavailable unless you either have an institutional license or you have assigned tokens to that experiment, and the experiment is in the RUNNING state. If this is due to temporary internet outage, you might succeed if you try again.`,
-                confirmButtonColor: "#666",
-              });
-            }
-            reject(new Error("404 - Experiment Unavailable"));
+            if (!silentMode) this.showPavloviaUnavailable();
+            reject(
+              Object.assign(new Error("404 - Experiment Unavailable"), {
+                status,
+              }),
+            );
             return;
           }
 
