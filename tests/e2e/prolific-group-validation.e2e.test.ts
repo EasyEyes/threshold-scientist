@@ -173,7 +173,7 @@ test("G1 actual Table preprocessing and upload handoff reuse both group IDs for 
   expect(saved).not.toContain("validated-group");
 });
 
-test("U04 nonmember compilation uploads without group reads and shows the request action", async ({
+test("U04 missing project access blocks compilation before group reads", async ({
   page,
 }) => {
   await setup(page);
@@ -196,25 +196,20 @@ test("U04 nonmember compilation uploads without group reads and shows the reques
     },
   );
   await compile(page);
-  await page
-    .getByRole("button", { name: "Complete fixture upload and activation" })
-    .click();
+  await expect(
+    page.getByRole("alert", { name: "Prolific validation" }),
+  ).toContainText(
+    "The Compiler skipped Prolific validation because your account does not have access to the selected project.",
+  );
   await expect(
     page.getByRole("button", {
-      name: "Request project access to create Prolific study",
+      name: "Complete fixture upload and activation",
     }),
-  ).toBeVisible();
-  await expect(
-    page
-      .getByTestId("running-actions")
-      .getByText(/skipped Prolific validation/),
-  ).toBeVisible();
+  ).toHaveCount(0);
   expect(reads).toBe(0);
 });
 
-test("U06 rejected group lookup warns and leaves the compile usable", async ({
-  page,
-}) => {
+test("U06 rejected group lookup blocks compilation", async ({ page }) => {
   await setup(page);
   await page.route(
     "**/.netlify/functions/prolific/participant-groups/**",
@@ -225,14 +220,16 @@ test("U06 rejected group lookup warns and leaves the compile usable", async ({
       }),
   );
   await compile(page);
-  await page
-    .getByRole("button", { name: "Complete fixture upload and activation" })
-    .click();
   await expect(
-    page
-      .getByTestId("running-actions")
-      .getByText(/Prolific is temporarily unavailable/),
-  ).toBeVisible();
+    page.getByRole("alert", { name: "Prolific validation" }),
+  ).toContainText(
+    "Prolific is temporarily unavailable. The Compiler skipped validation of your Prolific settings. Recompile the study until this warning disappears.",
+  );
+  await expect(
+    page.getByRole("button", {
+      name: "Complete fixture upload and activation",
+    }),
+  ).toHaveCount(0);
 });
 
 test("G8 account replacement during group lookup cannot publish compile success", async ({
@@ -270,13 +267,10 @@ test("G8 account replacement during group lookup cannot publish compile success"
   ).toHaveCount(0);
 });
 
-test("G3 request submission and recheck require confirmed membership and an explicit compile retry", async ({
-  page,
-}) => {
+test("G3 retry succeeds after project access is restored", async ({ page }) => {
   await setup(page);
   let member = false;
   let groupReads = 0;
-  let requests = 0;
   await page.route("**/.netlify/functions/prolific-access", (route) =>
     route.fulfill({
       json: member
@@ -289,10 +283,6 @@ test("G3 request submission and recheck require confirmed membership and an expl
           },
     }),
   );
-  await page.route("**/.netlify/functions/prolific-access-request", (route) => {
-    requests++;
-    return route.fulfill({ json: { status: "accepted" } });
-  });
   await page.route(
     "**/.netlify/functions/prolific/participant-groups/**",
     (route) => {
@@ -304,46 +294,17 @@ test("G3 request submission and recheck require confirmed membership and an expl
   );
   await compile(page);
   await expect(page.getByTestId("settled-compiles")).toHaveText("1");
-  await page
-    .getByRole("button", { name: "Complete fixture upload and activation" })
-    .click();
-  await page
-    .getByRole("button", {
-      name: "Request project access to create Prolific study",
-    })
-    .click();
-  expect(requests).toBe(0);
-  await page.screenshot({
-    path: test.info().outputPath("group-access.png"),
-    fullPage: true,
-  });
-  await page.getByRole("button", { name: "Send request", exact: true }).click();
   await expect(
-    page.getByText(/Request accepted for email delivery/),
+    page.getByRole("alert", { name: "Prolific validation" }),
   ).toBeVisible();
-  expect(requests).toBe(1);
-  expect(groupReads).toBe(0);
-  await page.getByRole("button", { name: "Close", exact: true }).click();
-  await page.getByRole("button", { name: "Recheck Prolific access" }).click();
-  await expect(
-    page.getByRole("button", {
-      name: "Request project access to create Prolific study",
-    }),
-  ).toBeVisible();
-  expect(groupReads).toBe(0);
-  member = true;
-  await page.getByRole("button", { name: "Recheck Prolific access" }).click();
-  await expect(
-    page.getByText(
-      "Recompile the study to validate its Prolific settings before creating a draft.",
-    ),
-  ).toBeVisible();
-  expect(groupReads).toBe(0);
   await expect(
     page.getByRole("button", {
       name: "Complete fixture upload and activation",
     }),
   ).toHaveCount(0);
+  expect(groupReads).toBe(0);
+
+  member = true;
   await compile(page);
   await expect(page.getByTestId("settled-compiles")).toHaveText("2");
   await expect(
@@ -441,7 +402,7 @@ test("G6/G8 replacing input while groups are pending preserves the new compiled 
   }
 });
 
-test("U01 alias-only source stays inactive despite a saved token and authored groups", async ({
+test("U01 alias-only source blocks compilation despite a saved token and authored groups", async ({
   page,
 }) => {
   await setup(page);
@@ -459,16 +420,15 @@ test("U01 alias-only source stays inactive despite a saved token and authored gr
       ),
     ),
   );
-  await page
-    .getByRole("button", { name: "Complete fixture upload and activation" })
-    .click();
-  const running = page.getByTestId("running-actions");
-  await expect(running.getByText(/skipped Prolific settings/)).toBeVisible();
   await expect(
-    running.getByRole("button", { name: "Run", exact: true }),
-  ).toBeEnabled();
+    page.getByRole("alert", { name: "Prolific validation" }),
+  ).toContainText(
+    "The Compiler skipped Prolific settings because the study does not use Prolific recruitment.",
+  );
   await expect(
-    running.getByRole("button", { name: /Create Prolific study/ }),
+    page.getByRole("button", {
+      name: "Complete fixture upload and activation",
+    }),
   ).toHaveCount(0);
   expect(calls).toEqual([]);
 });

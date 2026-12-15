@@ -7,7 +7,7 @@ const temporaryMessage =
 
 const skipped = (
   message,
-  kind = "warning",
+  kind = "error",
   parameter = "_online1RecruitmentService",
   name = "Prolific validation",
 ) => ({

@@ -1918,38 +1918,63 @@ describe("Table Prolific access before dependent validation", () => {
     glossary.fetchGlossaryData.mockResolvedValue(mockGlossaryData);
   });
 
-  it("passes a nonmember warning to preprocessing without dependent requests", async () => {
+  it.each([
+    ["blank recruitment service", "", undefined],
+    ["another recruitment service", "Pavlovia", undefined],
+    ["missing project access", "Prolific", "nonmember"],
+    ["unavailable access check", "Prolific", "unavailable"],
+  ])("blocks compilation for %s", async (_scenario, service, status) => {
     const props = makeProps({ prolificToken: "scientist" });
     const ref = React.createRef();
+    const { act } = require("@testing-library/react");
     render(<Table ref={ref} {...props} />);
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
-        status: "nonmember",
+        status,
         projectId: "selected",
         ownerEmail: "owner@example.test",
         requesterEmail: "scientist@example.test",
       }),
     });
     preprocessExperimentFile.mockImplementationOnce(
-      async (_file, _user, _errors, resources) => {
-        await expect(
-          resources.validateProlific({
-            service: "Prolific",
-            projectId: "selected",
-          }),
-        ).resolves.toMatchObject({
-          eligible: false,
-          alerts: [{ kind: "warning" }],
+      async (_file, user, errors, resources, _archive, complete) => {
+        const result = await resources.validateProlific({
+          service,
+          projectId: "selected",
+          completionGroup: "group",
         });
+        errors.push(...result.alerts);
+        await complete(
+          user,
+          {},
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          errors,
+          [],
+          [],
+          [],
+          "",
+        );
       },
     );
-    await ref.current.handleTable(new File(["a,b"], "groups.csv"));
-    expect(
-      global.fetch.mock.calls.every(([url]) =>
-        url.endsWith("/prolific-access"),
-      ),
-    ).toBe(true);
+    await act(async () => {
+      await ref.current.handleTable(new File(["a,b"], "groups.csv"));
+    });
+    expect(ref.current.state.alerts).toEqual([
+      expect.objectContaining({ kind: "error", name: "Prolific validation" }),
+    ]);
+    expect(ref.current.state.showDropZone).toBe(true);
+    if (status) {
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(global.fetch.mock.calls[0][0]).toMatch(/\/prolific-access$/);
+    } else {
+      expect(global.fetch).not.toHaveBeenCalled();
+    }
     expect(props.functions.handleUpdateUser).not.toHaveBeenCalled();
   });
 
