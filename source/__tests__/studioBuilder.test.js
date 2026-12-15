@@ -336,8 +336,8 @@ describe("spec variants", () => {
       colorimeter: true,
     });
     expectClean(r.table, "color management");
-    expect(cellB(r.table, "_screenColorSpace")).toBe("display-p3");
-    expect(cellB(r.table, "_screenFloat16Bool")).toBe("TRUE");
+    expect(cellB(r.table, "_needColorSpace")).toBe("display-p3");
+    expect(cellB(r.table, "_needColorFloat16Bool")).toBe("TRUE");
     expect(cellB(r.table, "_screenDitherBool")).toBe("TRUE");
     expect(cellB(r.table, "_screenMeasurePrecision")).toBe("test2Digits");
     expect(cellB(r.table, "_screenColorCheckBool")).toBe("TRUE");
@@ -363,12 +363,12 @@ describe("spec variants", () => {
     });
     expectClean(crowd.table, "crowding in P3");
     expect(cellB(crowd.table, "_screenDitherBool")).toBe("TRUE");
-    expect(cellB(crowd.table, "_screenColorSpace")).toBe("display-p3");
+    expect(cellB(crowd.table, "_needColorSpace")).toBe("display-p3");
     expect(cellB(crowd.table, "_screenMeasurePrecision")).toBeUndefined();
     // The precision test on its own brings float16 with it (compiler rule).
     const test8 = build({ recipe: "letter-acuity", measurePrecision: true });
     expectClean(test8.table, "precision test alone");
-    expect(cellB(test8.table, "_screenFloat16Bool")).toBe("TRUE");
+    expect(cellB(test8.table, "_needColorFloat16Bool")).toBe("TRUE");
   });
 
   test("sound threshold: calibration, masker, noise, identify, headphones, folders reported", () => {
@@ -717,19 +717,19 @@ describe("knobs keep the table clean", () => {
       highPrecision: true,
       backgroundGray: 0.5,
     }).table;
-    expect(cellB(t, "_screenColorSpace")).toBe("display-p3");
-    expect(cellB(t, "_screenFloat16Bool")).toBe("TRUE");
+    expect(cellB(t, "_needColorSpace")).toBe("display-p3");
+    expect(cellB(t, "_needColorFloat16Bool")).toBe("TRUE");
     expect(cellB(t, "_screenDitherBool")).toBe("TRUE");
     expect(cell(t, "screenColorRGBA", 1)).toBe("0.5, 0.5, 0.5, 1");
     t = turn(t, "set_display", { measurePrecision: true }).table;
     expect(cellB(t, "_screenMeasurePrecision")).toBe("test2Digits");
     // The precision test needs float16: turning precision off turns the test off too.
     t = turn(t, "set_display", { highPrecision: false }).table;
-    expect(cellB(t, "_screenFloat16Bool")).toBe("FALSE");
+    expect(cellB(t, "_needColorFloat16Bool")).toBe("FALSE");
     expect(cellB(t, "_screenMeasurePrecision")).toBe("assume8Bit");
     // …and asking for the test on an 8-bit table turns float16 on.
     t = turn(t, "set_display", { measurePrecision: true }).table;
-    expect(cellB(t, "_screenFloat16Bool")).toBe("TRUE");
+    expect(cellB(t, "_needColorFloat16Bool")).toBe("TRUE");
     expectClean(t, "display knobs");
     expect(
       knobById("set_display").apply(base(), { colorSpace: "cmyk" }),
@@ -758,6 +758,28 @@ describe("knobs keep the table clean", () => {
     expect(knobById("set_sound").apply(s, {})).toMatchObject({
       error: expect.any(String),
     });
+  });
+
+  test("set_display carries a table's old _screen* rows over to the _need* names", () => {
+    // _screenColorSpace and _screenFloat16Bool were renamed. A table written
+    // before the rename must not end up holding both names, or the old row
+    // could override a change made here.
+    const old = base();
+    const row = (name, value) => ({
+      id: `old-${name}`,
+      name,
+      values: [value, ...new Array(old.conditionCount).fill("")],
+    });
+    old.rows.push(row("_screenColorSpace", "display-p3"));
+    old.rows.push(row("_screenFloat16Bool", "TRUE"));
+    const t = turn(old, "set_display", { colorSpace: "srgb" }).table;
+    const names = t.rows.map((r) => r.name);
+    expect(names).not.toContain("_screenColorSpace");
+    expect(names).not.toContain("_screenFloat16Bool");
+    // The change asked for wins over the old row's value ...
+    expect(cellB(t, "_needColorSpace")).toBe("srgb");
+    // ... and a value that was not changed is carried over.
+    expect(cellB(t, "_needColorFloat16Bool")).toBe("TRUE");
   });
 
   test("bad arguments are errors, not crashes", () => {

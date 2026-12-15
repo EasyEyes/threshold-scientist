@@ -159,6 +159,26 @@ function setB(t: TableState, name: string, value: string): void {
   row.values[0] = value;
 }
 
+/**
+ * Two display parameters were renamed when every device-compatibility need
+ * took a _need* name. A table written before the rename still carries the
+ * old row: move it to the new name, so that the table never holds both and
+ * a change made here is the one that takes effect.
+ */
+const RENAMED_DISPLAY_PARAMS: Record<string, string> = {
+  _screenColorSpace: "_needColorSpace",
+  _screenFloat16Bool: "_needColorFloat16Bool",
+};
+function migrateRenamedDisplayParams(t: TableState, changed: string[]): void {
+  for (const [oldName, newName] of Object.entries(RENAMED_DISPLAY_PARAMS)) {
+    const oldRow = rowOf(t, oldName);
+    if (!oldRow) continue;
+    if (!rowOf(t, newName)) setB(t, newName, oldRow.values[0] ?? "");
+    removeRow(t, oldName);
+    changed.push(newName);
+  }
+}
+
 function removeRow(t: TableState, name: string): boolean {
   const i = t.rows.findIndex((r) => r.name === name);
   if (i < 0) return false;
@@ -946,7 +966,7 @@ export const KNOBS: readonly Knob[] = [
   {
     id: "set_display",
     summary:
-      "Display color management, for any study: colorSpace (_screenColorSpace srgb | display-p3), highPrecision (_screenFloat16Bool + _screenDitherBool), measurePrecision (_screenMeasurePrecision test2Digits | assume8Bit), colorimeter (_screenColorCheckBool + _needColorimeterBool, needs a CRS ColorCAL), backgroundGray (screenColorRGBA gray 0–1 in every chosen condition).",
+      "Display color management, for any study: colorSpace (_needColorSpace srgb | display-p3), highPrecision (_needColorFloat16Bool + _screenDitherBool), measurePrecision (_screenMeasurePrecision test2Digits | assume8Bit), colorimeter (_screenColorCheckBool + _needColorimeterBool, needs a CRS ColorCAL), backgroundGray (screenColorRGBA gray 0–1 in every chosen condition).",
     args: [
       COLUMNS_ARG,
       { name: "colorSpace", description: "srgb | display-p3." },
@@ -989,6 +1009,7 @@ export const KNOBS: readonly Knob[] = [
       const t = clone(table);
       const changed: string[] = [];
       const bits: string[] = [];
+      migrateRenamedDisplayParams(t, changed);
       for (const [k, v] of Object.entries(wide)) {
         setB(t, k, v);
         changed.push(k);
@@ -997,15 +1018,15 @@ export const KNOBS: readonly Knob[] = [
       // Compiler rule: a precision test needs the float16 path. Turning
       // float16 off therefore also turns a test off.
       const testing = /^test/.test(getB(t, "_screenMeasurePrecision"));
-      if (testing && getB(t, "_screenFloat16Bool") !== "TRUE") {
+      if (testing && getB(t, "_needColorFloat16Bool") !== "TRUE") {
         if (bool(a.highPrecision) === false) {
           setB(t, "_screenMeasurePrecision", "assume8Bit");
           changed.push("_screenMeasurePrecision");
           bits.push("precision test off (needs float16)");
         } else {
-          setB(t, "_screenFloat16Bool", "TRUE");
-          changed.push("_screenFloat16Bool");
-          bits.push("_screenFloat16Bool TRUE (the precision test needs it)");
+          setB(t, "_needColorFloat16Bool", "TRUE");
+          changed.push("_needColorFloat16Bool");
+          bits.push("_needColorFloat16Bool TRUE (the precision test needs it)");
         }
       }
       if (gray !== undefined) {

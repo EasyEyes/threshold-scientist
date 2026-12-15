@@ -334,10 +334,10 @@ function experimentParams(spec: StudySpec, recipe: Recipe): ParamValues {
  */
 export function displayParams(spec: StudySpec): ParamValues {
   const p: ParamValues = {};
-  if (spec.colorSpace) p._screenColorSpace = spec.colorSpace;
+  if (spec.colorSpace) p._needColorSpace = spec.colorSpace;
   const precise = bool(spec.highPrecision);
   if (precise !== undefined) {
-    p._screenFloat16Bool = TRUE_FALSE(precise);
+    p._needColorFloat16Bool = TRUE_FALSE(precise);
     p._screenDitherBool = TRUE_FALSE(precise);
   }
   const measure = bool(spec.measurePrecision);
@@ -345,7 +345,7 @@ export function displayParams(spec: StudySpec): ParamValues {
     p._screenMeasurePrecision = measure ? "test2Digits" : "assume8Bit";
   // Compiler rule: the precision test draws sub-8-bit steps, so it needs the
   // float16 path whatever highPrecision said.
-  if (measure) p._screenFloat16Bool = "TRUE";
+  if (measure) p._needColorFloat16Bool = "TRUE";
   const colorimeter = bool(spec.colorimeter);
   if (colorimeter !== undefined) {
     p._screenColorCheckBool = TRUE_FALSE(colorimeter);

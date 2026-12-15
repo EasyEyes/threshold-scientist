@@ -3,11 +3,11 @@
  * and measures something that needs it — letter acuity at low contrast.
  *
  * EasyEyes' color-management parameters (all experiment-wide, column B):
- *   _screenColorSpace        srgb | display-p3 — how the canvas is tagged,
+ *   _needColorSpace        srgb | display-p3 — how the canvas is tagged,
  *                            so the browser converts to the display's ICC
  *                            profile. Achromatic values are identical in
  *                            both, so grays are unaffected.
- *   _screenFloat16Bool       a 16-bit float render path (Chromium 122+),
+ *   _needColorFloat16Bool       a 16-bit float render path (Chromium 122+),
  *                            removing the three 8-bit quantizations.
  *   _screenDitherBool        noisy-bit spatiotemporal dithering (Allard &
  *                            Faubert 2008): ±0.5 LSB noise per pixel per
@@ -113,9 +113,9 @@ export const colorManagement: Recipe = {
     });
   },
   rationale: [
-    "_screenFloat16Bool and _screenDitherBool TRUE: a float render path plus noisy-bit dithering, so faint contrasts (0.03 is one part in 33, below an 8-bit step at mid gray) are shown as requested rather than snapped to the nearest of 256 levels",
+    "_needColorFloat16Bool and _screenDitherBool TRUE: a float render path plus noisy-bit dithering, so faint contrasts (0.03 is one part in 33, below an 8-bit step at mid gray) are shown as requested rather than snapped to the nearest of 256 levels",
     "_screenMeasurePrecision test2Digits: before block 1 the participant reads two digits drawn one luminance step above the background at 7–12 bit, which bounds the display's real precision (two digits make guessing 1%)",
-    "_screenColorSpace srgb: grays are identical in srgb and display-p3, so P3 only matters for chromatic stimuli — ask for display-p3 when color is the point",
+    "_needColorSpace srgb: grays are identical in srgb and display-p3, so P3 only matters for chromatic stimuli — ask for display-p3 when color is the point",
     "_screenColorCheckBool FALSE: the photometer check needs a CRS ColorCAL on USB; turn it (and _needColorimeterBool) on only for a calibrated lab machine",
     "screenColorRGBA 0.5 gray: contrast is defined against the background, and mid gray leaves room for both darker and lighter targets",
     "targetContrast is Weber contrast for letters, -1 a black letter, +1 white, -0.1 a faint dark letter; QUEST varies letter size (targetSizeDeg) at each fixed contrast, as EasyEyes does not yet run QUEST on contrast",

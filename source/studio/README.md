@@ -288,7 +288,7 @@ appears in a few seconds and an edit in one round.
 - **Recipes** (`builder/recipes/`): known-good study shapes —
   `letter-crowding`, `letter-acuity`, `repeated-letters`, `reading`,
   `rsvp-reading`, `color-management` (the display's color-management
-  parameters — `_screenColorSpace`, `_screenFloat16Bool`,
+  parameters — `_needColorSpace`, `_needColorFloat16Bool`,
   `_screenDitherBool`, `_screenMeasurePrecision`, `_screenColorCheckBool` —
   on, with letter acuity at fixed low contrasts on mid gray; the spec's
   `colorSpace` / `highPrecision` / `measurePrecision` / `colorimeter` /
@@ -332,7 +332,7 @@ appears in a few seconds and an edit in one round.
   `set_font`, `set_character_set`, `set_duration`, `set_threshold`,
   `set_spacing_direction`, `set_viewing_distance`, `set_calibration`,
   `set_display` (color management on any table; a precision test brings
-  `_screenFloat16Bool` with it, as the compiler requires), `set_sound`
+  `_needColorFloat16Bool` with it, as the compiler requires), `set_sound`
   (`needSoundOutput` is set in every condition because the compiler wants
   one value per block), `add_questions`, `set_forms`, `set_participant_id`, `set_language`,
   `set_recruitment`, `set_about`, `rename_condition`, and `set_for_all` for

@@ -225,7 +225,7 @@ other change.
 4. Write experiment-wide rows: calibration (`_calibrateScreenSizeBool`,
    `_calibrateDistance`, tracking…), display (`displayParams`: color space,
    float16, dither, precision test — with the compiler's rule that a
-   precision test requires `_screenFloat16Bool TRUE`), sound, forms,
+   precision test requires `_needColorFloat16Bool TRUE`), sound, forms,
    language, recruitment, `_about`. Experiment-wide values collapse to one
    column-B row.
 5. Append `questionsBefore` / `questionsAfter` as their own blocks.
@@ -255,7 +255,7 @@ owns the EasyEyes rules for its edit:
 - Switching a condition's threshold to `spacingDeg` sets
   `spacingRelationToSize` to ratio.
 - `set_blocks separate` renumbers blocks.
-- `set_display measurePrecision` brings `_screenFloat16Bool` with it;
+- `set_display measurePrecision` brings `_needColorFloat16Bool` with it;
   `highPrecision false` turns the precision test off.
 - `set_sound` writes `needSoundOutput` into every condition, because the
   compiler wants one value per block.
