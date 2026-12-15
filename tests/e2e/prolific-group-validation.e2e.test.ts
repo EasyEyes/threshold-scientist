@@ -223,7 +223,7 @@ test("U06 rejected group lookup blocks compilation", async ({ page }) => {
   await expect(
     page.getByRole("alert", { name: "Prolific validation" }),
   ).toContainText(
-    "Prolific is temporarily unavailable. The Compiler skipped validation of your Prolific settings. Recompile the study until this warning disappears.",
+    "Prolific is temporarily unavailable. The Compiler skipped validation of your Prolific settings. Recompile the study until this error disappears.",
   );
   await expect(
     page.getByRole("button", {

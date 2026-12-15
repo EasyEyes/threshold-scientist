@@ -3,7 +3,7 @@ import { checkProlificGroupAccess } from "./ProlificAccessAction";
 import { resolveProlificParticipantGroups } from "./prolificMetadata";
 
 const temporaryMessage =
-  "Prolific is temporarily unavailable. The Compiler skipped validation of your Prolific settings. Recompile the study until this warning disappears.";
+  "Prolific is temporarily unavailable. The Compiler skipped validation of your Prolific settings. Recompile the study until this error disappears.";
 
 const skipped = (
   message,
