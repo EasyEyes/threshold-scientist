@@ -18,16 +18,19 @@ const study = {
 
 beforeEach(() => jest.resetAllMocks());
 
-test("U01: stored credentials and group names cannot activate a blank service", async () => {
-  const result = await validateProlificCompile(
-    { ...study, service: "" },
-    "saved",
-  );
-  expect(result.eligible).toBe(false);
-  expect(result.alerts[0].kind).toBe("warning");
-  expect(checkProlificGroupAccess).not.toHaveBeenCalled();
-  expect(resolveProlificParticipantGroups).not.toHaveBeenCalled();
-});
+test.each(["", "Pavlovia"])(
+  "U01: compilation is blocked for recruitment service %j",
+  async (service) => {
+    const result = await validateProlificCompile(
+      { ...study, service },
+      "saved",
+    );
+    expect(result.eligible).toBe(false);
+    expect(result.alerts[0].kind).toBe("error");
+    expect(checkProlificGroupAccess).not.toHaveBeenCalled();
+    expect(resolveProlificParticipantGroups).not.toHaveBeenCalled();
+  },
+);
 
 test("U02: rejected credentials stop before dependent validation", async () => {
   checkProlificGroupAccess.mockResolvedValue({ status: "invalid_token" });
@@ -40,7 +43,7 @@ test("U02: rejected credentials stop before dependent validation", async () => {
   expect(resolveProlificParticipantGroups).not.toHaveBeenCalled();
 });
 
-test("U03–U05: the same input can compile skipped, then validate on a fresh attempt", async () => {
+test("U03–U05: project access and outages block compilation until a fresh attempt succeeds", async () => {
   checkProlificGroupAccess
     .mockResolvedValueOnce({ status: "nonmember" })
     .mockRejectedValueOnce(new Error("upstream error"))
@@ -48,8 +51,8 @@ test("U03–U05: the same input can compile skipped, then validate on a fresh at
   resolveProlificParticipantGroups.mockResolvedValue({ completionId: "id" });
   const skipped = await validateProlificCompile(study, "saved");
   const unavailable = await validateProlificCompile(study, "saved");
-  expect(skipped.alerts[0].kind).toBe("warning");
-  expect(unavailable.alerts[0].kind).toBe("warning");
+  expect(skipped.alerts[0].kind).toBe("error");
+  expect(unavailable.alerts[0].kind).toBe("error");
   expect(resolveProlificParticipantGroups).not.toHaveBeenCalled();
   await expect(validateProlificCompile(study, "saved")).resolves.toMatchObject({
     eligible: true,
