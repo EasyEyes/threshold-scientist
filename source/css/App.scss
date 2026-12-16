@@ -46,11 +46,9 @@
 
   // This footnote also shows under Media and the Studio, which are not on
   // the new design yet. Only the Compiler's own screens (class "redesign"
-  // on <html>) get the new look: a divider above, and the new gray.
+  // on <html>) get the new gray.
   :where(html.redesign) & {
     margin-top: 0.5rem;
-    padding-top: 0.45rem;
-    border-top: 1px solid var(--rule);
   }
 
   .info-paragraph {
@@ -58,6 +56,15 @@
     align-items: center;
     justify-content: space-between;
     flex-direction: row;
+
+    .item:first-child {
+      text-align: left;
+    }
+
+    .item:last-child {
+      text-align: right;
+    }
+
     @media screen and (max-width: 820px) {
       flex-direction: column;
 
