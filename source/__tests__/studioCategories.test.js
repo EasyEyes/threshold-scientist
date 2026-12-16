@@ -35,7 +35,7 @@ describe("categoryOf: naming rules, first match wins", () => {
     ["calibrate", "Calibration"],
     ["_needPhoneBool", "Requirements (needs)"],
     ["_prolificInternalName", "Prolific recruitment"],
-    ["_pavloviaNewExperimentBool", "Saving & logging"],
+    ["_pavloviaNewStudyBool", "Saving & logging"],
     ["_saveToDropboxBool", "Saving & logging"],
     ["saveAs", "Saving & logging"],
     ["_logTrialsBool", "Saving & logging"],

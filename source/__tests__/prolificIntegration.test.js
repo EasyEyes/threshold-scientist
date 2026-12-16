@@ -363,7 +363,7 @@ describe("Prolific Integration - New Parameters", () => {
 
     it.each([
       "_prolific3ParticipantInPreviousStudyExclude",
-      "_prolific3AllowCompletedExperiment",
+      "_prolific3AllowCompletedStudies",
     ])("rejects partial study resolution for %s", async (parameter) => {
       Object.assign(mockUser.currentExperiment, {
         prolificWorkspaceProjectId: "project-123",
@@ -381,13 +381,13 @@ describe("Prolific Integration - New Parameters", () => {
       async (status) => {
         Object.assign(mockUser.currentExperiment, {
           prolificWorkspaceProjectId: "project-123",
-          _prolific3AllowCompletedExperiment: "Known",
+          _prolific3AllowCompletedStudies: "Known",
           _prolific3CustomAllowList: "manual-id",
         });
         reply([{ id: "known", internal_name: "Known" }]);
         reply([], status);
         await expect(createDraft()).rejects.toThrow(
-          /_prolific3AllowCompletedExperiment/,
+          /_prolific3AllowCompletedStudies/,
         );
         expectNoDraft();
       },
@@ -397,7 +397,7 @@ describe("Prolific Integration - New Parameters", () => {
       Object.assign(mockUser.currentExperiment, {
         prolificWorkspaceProjectId: "project-123",
         _prolific3ParticipantInPreviousStudyExclude: "Exclude A, Exclude B",
-        _prolific3AllowCompletedExperiment: "Known",
+        _prolific3AllowCompletedStudies: "Known",
         _prolific3CustomAllowList: "manual-id",
       });
       reply([
@@ -419,6 +419,19 @@ describe("Prolific Integration - New Parameters", () => {
           filter_id: "custom_allowlist",
           selected_values: ["manual-id", "approved-id"],
         },
+      ]);
+    });
+
+    it("applies completed-study settings saved under _prolific3AllowCompletedExperiment", async () => {
+      Object.assign(mockUser.currentExperiment, {
+        prolificWorkspaceProjectId: "project-123",
+        _prolific3AllowCompletedExperiment: "Known",
+      });
+      reply([{ id: "known", internal_name: "Known" }]);
+      reply([{ status: "APPROVED", participant_id: "approved-id" }]);
+      await createDraft();
+      expect(getDraftRequestBody().filters).toEqual([
+        { filter_id: "custom_allowlist", selected_values: ["approved-id"] },
       ]);
     });
 

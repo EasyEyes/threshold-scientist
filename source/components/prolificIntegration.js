@@ -88,7 +88,9 @@ const previousStudyIncludeParameter =
 
 const previousStudyExcludeParameter =
   "_prolific3ParticipantInPreviousStudyExclude";
-const completedExperimentParameter = "_prolific3AllowCompletedExperiment";
+const completedStudiesParameter = "_prolific3AllowCompletedStudies";
+// Prolific settings saved by compiles before the rename use this key.
+const legacyCompletedStudiesParameter = "_prolific3AllowCompletedExperiment";
 const screenerSetParameter = "_prolific2ScreenerSet";
 const completionGroupParameter = "_prolific2CompletionPathAddToGroup";
 const abortedGroupParameter = "_prolific2AbortedAddToGroup";
@@ -485,10 +487,15 @@ export const prolificCreateDraft = async (
   const previousStudySettings = [
     previousStudyIncludeParameter,
     previousStudyExcludeParameter,
-    completedExperimentParameter,
+    completedStudiesParameter,
   ].map((parameter) => ({
     parameter,
-    value: prolificConfig[parameter]?.trim(),
+    value: (
+      prolificConfig[parameter] ??
+      (parameter === completedStudiesParameter
+        ? prolificConfig[legacyCompletedStudiesParameter]
+        : undefined)
+    )?.trim(),
   }));
   const configuredStudySettings = previousStudySettings.filter(
     ({ value }) => value,
@@ -546,7 +553,7 @@ export const prolificCreateDraft = async (
       resolveStudyIds(projectStudies, value, parameter),
     ]),
   );
-  const completedStudyIds = studyIds[completedExperimentParameter] ?? [];
+  const completedStudyIds = studyIds[completedStudiesParameter] ?? [];
   if (completedStudyIds.length) {
     const cutoffMs =
       (parseFloat(prolificConfig._prolific3AllowAfterHours) || 0) *
@@ -557,7 +564,7 @@ export const prolificCreateDraft = async (
     const eligibleParticipants = new Set();
     for (const studyId of completedStudyIds) {
       const submissions = await loadProlificLookup(
-        completedExperimentParameter,
+        completedStudiesParameter,
         `list submissions for Prolific study "${studyId}"`,
         () =>
           fetchProlificResults(
@@ -574,7 +581,7 @@ export const prolificCreateDraft = async (
           (cutoffMs && !Number.isFinite(completedAt))
         ) {
           throw new Error(
-            `${completedExperimentParameter} received incomplete approved submission data for Prolific study "${studyId}".`,
+            `${completedStudiesParameter} received incomplete approved submission data for Prolific study "${studyId}".`,
           );
         }
         if (!cutoffMs || now - completedAt >= cutoffMs) {
@@ -584,7 +591,7 @@ export const prolificCreateDraft = async (
     }
     if (!eligibleParticipants.size) {
       throw new Error(
-        `${completedExperimentParameter} found no approved participants who meet _prolific3AllowAfterHours in the specified studies.`,
+        `${completedStudiesParameter} found no approved participants who meet _prolific3AllowAfterHours in the specified studies.`,
       );
     }
     for (const participantId of eligibleParticipants) {

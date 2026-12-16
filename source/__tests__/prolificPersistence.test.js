@@ -130,7 +130,7 @@ function makeUser(overrides = {}) {
     accessToken: "",
     projectList: Promise.resolve([]),
     initProjectList: jest.fn().mockResolvedValue(undefined),
-    currentExperiment: { _pavloviaNewExperimentBool: false },
+    currentExperiment: { _pavloviaNewStudyBool: false },
     totalProjectPages: 1,
     ...overrides,
   };

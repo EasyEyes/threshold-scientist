@@ -21,7 +21,7 @@ const prolificStudyConfigFields = [
   "_prolific2ScreenerSet",
   "_prolific2StudyLabel",
   "_prolific3AllowAfterHours",
-  "_prolific3AllowCompletedExperiment",
+  "_prolific3AllowCompletedStudies",
   "_prolific3ApprovalRate",
   "_prolific3CustomAllowList",
   "_prolific3CustomBlockList",
