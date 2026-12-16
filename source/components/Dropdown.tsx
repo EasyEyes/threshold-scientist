@@ -1,6 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import Swal from "sweetalert2";
-import { User, getProjectsPage } from "../../threshold/preprocess/gitlabUtils";
+import {
+  User,
+  getDataFolderCsvLength,
+  getProjectsPage,
+} from "../../threshold/preprocess/gitlabUtils";
 import { searchProjectsByName } from "../../threshold/preprocess/gitlabSearch";
 import { ensureValidToken } from "../../threshold/preprocess/auth/ensureValidToken";
 import { redirectToOauth2 } from "../../threshold/preprocess/user";
@@ -45,64 +49,92 @@ const getButtonText = (
   return fallback;
 };
 
-const attachRowHandlers = (
-  tableBody: Element,
-  rows: Project[],
-  onSelect: (proj: Project) => void,
-) => {
-  tableBody.querySelectorAll(".experiment-row").forEach((row) => {
-    row.addEventListener("click", () => {
-      const id = row.getAttribute("data-project-id");
-      const proj = rows.find((p) => p.id.toString() === id);
-      if (proj) {
-        Swal.close();
-        onSelect(proj);
-      }
-    });
-  });
-};
+type CsvCountMap = Map<number, number | null>;
+type SortKey = "name" | "csvCount" | "date";
+type SortDirection = "asc" | "desc";
+type PaginationState = "ready" | "loadingMore" | "refreshing" | "paused";
+
+const MAX_CONCURRENT_CSV_COUNT_REQUESTS = 4;
 
 const sanitize = (str: string): string =>
   str.replace(/[<>"&]/g, (c) => `&#${c.charCodeAt(0)};`);
 
-// selectedId: the study that is selected now, if any. Its row is marked.
-const buildTableRows = (projects: Project[], selectedId?: number): string =>
-  projects.length
-    ? projects
-        .map((proj, i) => {
-          const animationDelay = `${Math.min(i * 40, 300)}ms`;
-          const projectDate = formatProjectDate(proj.created_at);
-          const projectName = sanitize(proj.name);
-          const projectId = proj.id.toString();
-          const isCurrent = selectedId !== undefined && proj.id === selectedId;
-          const rowClass = isCurrent
-            ? "experiment-row experiment-row-current"
-            : "experiment-row";
-          const mark = isCurrent
-            ? `<i class="bi bi-check2 experiment-current-mark" aria-hidden="true"></i>`
-            : "";
-          return `<tr data-project-id="${projectId}" class="${rowClass}"${
-            isCurrent ? ` aria-current="true"` : ""
-          } style="animation-delay:${animationDelay}">
-                    <td class="experiment-name-cell">${mark}${projectName}</td>
-                    <td class="experiment-date-cell">${projectDate}</td>
-                  </tr>`;
-        })
-        .join("")
-    : `<tr><td colspan="2" class="experiment-empty-cell">No experiments found.</td></tr>`;
+const EXPERIMENT_SPINNER_ROW = `<tr id="experiment-spinner-row"><td colspan="3" class="experiment-spinner-cell">
+    <i class="bi bi-arrow-clockwise icon-spin"></i>
+  </td></tr>`;
 
-const buildModalHTML = (projects: Project[], selectedId?: number): string => {
-  const rows = buildTableRows(projects, selectedId);
+const csvCountDisplay = (count: number | null | undefined) => {
+  if (typeof count === "number") return { text: String(count), title: "" };
+  if (count === null) return { text: "—", title: "CSV file count unavailable" };
+  return { text: "…", title: "Counting CSV files" };
+};
+
+// selectedId: the study that is selected now, if any. Its row is marked.
+const buildTableRows = (
+  projects: Project[],
+  selectedId: number | undefined,
+  csvCounts: CsvCountMap,
+  showSpinner = false,
+): string => {
+  const rows = projects
+    .map((proj) => {
+      const projectDate = formatProjectDate(proj.created_at);
+      const projectName = sanitize(proj.name);
+      const projectId = proj.id.toString();
+      const isCurrent = selectedId !== undefined && proj.id === selectedId;
+      const rowClass = isCurrent
+        ? "experiment-row experiment-row-current"
+        : "experiment-row";
+      const mark = isCurrent
+        ? `<i class="bi bi-check2 experiment-current-mark" aria-hidden="true"></i>`
+        : "";
+      const { text: csvCountText, title: csvCountTitle } = csvCountDisplay(
+        csvCounts.get(proj.id),
+      );
+      return `<tr data-project-id="${projectId}" class="${rowClass}"${
+        isCurrent ? ` aria-current="true"` : ""
+      }>
+                <td class="experiment-name-cell">${mark}${projectName}</td>
+                <td class="experiment-csv-count-cell"${
+                  csvCountTitle ? ` title="${csvCountTitle}"` : ""
+                }>${csvCountText}</td>
+                <td class="experiment-date-cell">${projectDate}</td>
+              </tr>`;
+    })
+    .join("");
+
+  if (!projects.length)
+    return showSpinner
+      ? EXPERIMENT_SPINNER_ROW
+      : `<tr><td colspan="3" class="experiment-empty-cell">No studies found.</td></tr>`;
+  return rows + (showSpinner ? EXPERIMENT_SPINNER_ROW : "");
+};
+
+const buildModalHTML = (
+  projects: Project[],
+  selectedId: number | undefined,
+  csvCounts: CsvCountMap,
+): string => {
+  const rows = buildTableRows(projects, selectedId, csvCounts);
 
   return `
     <div class="experiment-modal-container">
       <div class="experiment-modal-toolbar">
-        <input type="text" id="experiment-search" class="swal2-input experiment-search-input" placeholder="Search experiments..." />
-        <button id="experiment-refresh-btn" class="experiment-refresh-btn">Refresh</button>
+        <input type="text" id="experiment-search" class="swal2-input experiment-search-input" placeholder="Search studies …" aria-label="Search studies" />
+        <button type="button" id="experiment-refresh-btn" class="experiment-refresh-btn">Refresh</button>
+        <label class="experiment-csv-filter" for="experiment-csv-min">
+          Require
+          <input type="number" id="experiment-csv-min" class="experiment-csv-min-input" min="0" step="1" value="1" aria-label="Minimum number of CSV files" />
+          + CSV files.
+        </label>
       </div>
       <div class="experiment-table-container">
         <table class="experiment-table">
-          <thead><tr><th>Study name</th><th>Date</th></tr></thead>
+          <thead><tr>
+            <th data-sort-column="name" aria-sort="none"><button type="button" class="experiment-sort-button" data-sort-key="name">Study name<span class="experiment-sort-indicator" aria-hidden="true"></span></button></th>
+            <th data-sort-column="csvCount" aria-sort="none"><button type="button" class="experiment-sort-button" data-sort-key="csvCount"># of CSV files<span class="experiment-sort-indicator" aria-hidden="true"></span></button></th>
+            <th data-sort-column="date" aria-sort="descending"><button type="button" class="experiment-sort-button" data-sort-key="date">Date<span class="experiment-sort-indicator" aria-hidden="true">▼</span></button></th>
+          </tr></thead>
           <tbody id="experiment-table-body">${rows}</tbody>
         </table>
       </div>
@@ -123,8 +155,12 @@ const openModal = (
   user?: User,
   selectedId?: number,
 ) => {
+  const csvCounts: CsvCountMap = new Map();
+  let modalDisposed = false;
+  let cleanupModal = () => {};
+
   void Swal.fire({
-    title: "Select an Experiment",
+    title: "Select a study",
     width: "800px",
     showConfirmButton: true,
     confirmButtonText: "Close",
@@ -133,144 +169,456 @@ const openModal = (
       htmlContainer: "experiment-modal-html-container",
       popup: "experiment-modal-popup",
     },
-    html: buildModalHTML(list, selectedId),
+    html: buildModalHTML(list, selectedId, csvCounts),
     didOpen: () => {
       const searchInput = document.getElementById(
         "experiment-search",
       ) as HTMLInputElement;
       const tableBody = document.getElementById("experiment-table-body")!;
+      const table = tableBody.closest("table")!;
+      const tableContainer = document.querySelector(
+        ".experiment-table-container",
+      ) as HTMLElement;
       const refreshBtn = document.getElementById(
         "experiment-refresh-btn",
       ) as HTMLButtonElement;
+      const minimumInput = document.getElementById(
+        "experiment-csv-min",
+      ) as HTMLInputElement;
 
+      let loadedProjects = list.filter(isExperiment);
+      let searchResults: Project[] = [];
+      let searchActive = false;
+      let searching = false;
+      let searchSequence = 0;
+      let localQuery = "";
       let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-      let isSearchActive = false;
 
-      searchInput.addEventListener("input", (e) => {
-        const term = (e.target as HTMLInputElement).value;
+      let sortKey: SortKey = "date";
+      let sortDirection: SortDirection = "desc";
+      let minimumCsvFiles = 1;
 
-        if (!user) {
-          const lower = term.toLowerCase();
-          tableBody.querySelectorAll(".experiment-row").forEach((row) => {
-            const name = row
-              .querySelector(".experiment-name-cell")!
-              .textContent!.toLowerCase();
-            const date = row
-              .querySelector(".experiment-date-cell")!
-              .textContent!.toLowerCase();
-            (row as HTMLElement).style.display =
-              name.includes(lower) || date.includes(lower) ? "" : "none";
+      // Counts arrive independently, a few repositories at a time. Unknown
+      // counts stay visible until known to be below the requested minimum.
+      const countQueue: Project[] = [];
+      const requestedCounts = new Set<number>();
+      let activeCountRequests = 0;
+      let countGeneration = 0;
+
+      let paginationHasMore = pagination?.hasMore ?? false;
+      let paginationGeneration = 0;
+      let paginationState: PaginationState = "ready";
+      let autoLoadScheduled = false;
+
+      const compareNames = (a: Project, b: Project) =>
+        a.name.localeCompare(b.name, undefined, {
+          numeric: true,
+          sensitivity: "base",
+        });
+
+      const compareProjects = (a: Project, b: Project): number => {
+        const direction = sortDirection === "asc" ? 1 : -1;
+        if (sortKey === "csvCount") {
+          const aCount = csvCounts.get(a.id);
+          const bCount = csvCounts.get(b.id);
+          if (typeof aCount === "number" && typeof bCount === "number")
+            return direction * (aCount - bCount) || compareNames(a, b);
+          // Pending and unavailable counts remain at the end in either
+          // direction, rather than being mistaken for zero.
+          if (typeof aCount === "number") return -1;
+          if (typeof bCount === "number") return 1;
+          return compareNames(a, b);
+        }
+
+        let comparison: number;
+        if (sortKey === "name") comparison = compareNames(a, b);
+        else comparison = Date.parse(a.created_at) - Date.parse(b.created_at);
+        return direction * comparison || compareNames(a, b);
+      };
+
+      const visibleProjects = (): Project[] => {
+        const source = searchActive ? searchResults : loadedProjects;
+        return source
+          .filter((project) => {
+            const count = csvCounts.get(project.id);
+            return typeof count !== "number" || count >= minimumCsvFiles;
+          })
+          .slice()
+          .sort(compareProjects);
+      };
+
+      function applyLocalRowFilter() {
+        if (user) return;
+        tableBody.querySelectorAll(".experiment-row").forEach((row) => {
+          const name = row
+            .querySelector(".experiment-name-cell")!
+            .textContent!.toLowerCase();
+          const date = row
+            .querySelector(".experiment-date-cell")!
+            .textContent!.toLowerCase();
+          (row as HTMLElement).style.display =
+            !localQuery ||
+            name.includes(localQuery) ||
+            date.includes(localQuery)
+              ? ""
+              : "none";
+        });
+      }
+
+      function updateSortHeadings() {
+        table
+          .querySelectorAll<HTMLElement>("th[data-sort-column]")
+          .forEach((heading) => {
+            const indicator = heading.querySelector(
+              ".experiment-sort-indicator",
+            )!;
+            if (heading.dataset.sortColumn !== sortKey) {
+              heading.setAttribute("aria-sort", "none");
+              indicator.textContent = "";
+              return;
+            }
+            heading.setAttribute(
+              "aria-sort",
+              sortDirection === "asc" ? "ascending" : "descending",
+            );
+            indicator.textContent = sortDirection === "asc" ? "▲" : "▼";
           });
+      }
+
+      function render() {
+        if (modalDisposed) return;
+        const scrollTop = tableContainer.scrollTop;
+        tableBody.innerHTML = buildTableRows(
+          visibleProjects(),
+          selectedId,
+          csvCounts,
+          searching || (!searchActive && paginationState === "loadingMore"),
+        );
+        tableContainer.scrollTop = scrollTop;
+        applyLocalRowFilter();
+        updateSortHeadings();
+        scheduleAutoLoad();
+      }
+
+      function updateCsvCountRow(project: Project) {
+        const row = tableBody.querySelector<HTMLElement>(
+          `[data-project-id="${project.id}"]`,
+        );
+        if (!row) return;
+        const count = csvCounts.get(project.id);
+        if (sortKey === "csvCount") {
+          render();
+          return;
+        }
+        if (typeof count === "number" && count < minimumCsvFiles) {
+          row.remove();
+          if (!tableBody.querySelector(".experiment-row")) render();
+          else scheduleAutoLoad();
+          return;
+        }
+        const cell = row.querySelector<HTMLElement>(
+          ".experiment-csv-count-cell",
+        )!;
+        const display = csvCountDisplay(count);
+        cell.textContent = display.text;
+        if (display.title) cell.title = display.title;
+        else cell.removeAttribute("title");
+      }
+
+      function setLoadingMoreSpinner(show: boolean) {
+        document.getElementById("experiment-spinner-row")?.remove();
+        if (show)
+          tableBody.insertAdjacentHTML("beforeend", EXPERIMENT_SPINNER_ROW);
+      }
+
+      function drainCsvCountQueue() {
+        while (
+          !modalDisposed &&
+          activeCountRequests < MAX_CONCURRENT_CSV_COUNT_REQUESTS &&
+          countQueue.length
+        ) {
+          const project = countQueue.shift()!;
+          const generation = countGeneration;
+          activeCountRequests++;
+          void getDataFolderCsvLength(user!, project, { throwOnError: true })
+            .then((result) => {
+              if (modalDisposed || generation !== countGeneration) return;
+              const count = Array.isArray(result)
+                ? Number(result[0])
+                : Number.NaN;
+              csvCounts.set(
+                project.id,
+                Number.isFinite(count) && count >= 0 ? count : null,
+              );
+            })
+            .catch(() => {
+              if (!modalDisposed && generation === countGeneration)
+                csvCounts.set(project.id, null);
+            })
+            .finally(() => {
+              activeCountRequests--;
+              if (!modalDisposed && generation === countGeneration)
+                updateCsvCountRow(project);
+              drainCsvCountQueue();
+            });
+        }
+      }
+
+      function requestCsvCounts(projects: Project[]) {
+        for (const project of projects) {
+          if (requestedCounts.has(project.id)) continue;
+          requestedCounts.add(project.id);
+          if (!user) csvCounts.set(project.id, null);
+          else countQueue.push(project);
+        }
+        drainCsvCountQueue();
+      }
+
+      async function loadMore() {
+        if (
+          !pagination ||
+          modalDisposed ||
+          paginationState !== "ready" ||
+          !paginationHasMore ||
+          searchActive
+        )
+          return;
+        const generation = paginationGeneration;
+        paginationState = "loadingMore";
+        setLoadingMoreSpinner(true);
+        try {
+          const { projects, hasMore } = await pagination.loadMore();
+          if (modalDisposed || generation !== paginationGeneration) return;
+          paginationHasMore = hasMore;
+          const seen = new Set(loadedProjects.map((project) => project.id));
+          const additions = projects.filter(
+            (project) => isExperiment(project) && !seen.has(project.id),
+          );
+          loadedProjects = [...loadedProjects, ...additions];
+          if (additions.length && !searchActive) {
+            if (sortKey === "date" && sortDirection === "desc") {
+              tableBody
+                .querySelector(".experiment-empty-cell")
+                ?.closest("tr")
+                ?.remove();
+              const rows = additions
+                .filter((project) => {
+                  const count = csvCounts.get(project.id);
+                  return typeof count !== "number" || count >= minimumCsvFiles;
+                })
+                .sort(compareProjects);
+              if (rows.length)
+                tableBody.insertAdjacentHTML(
+                  "beforeend",
+                  buildTableRows(rows, selectedId, csvCounts),
+                );
+              applyLocalRowFilter();
+            } else {
+              render();
+            }
+          }
+          requestCsvCounts(additions);
+        } catch {
+          // A short filtered table would otherwise retry automatically forever.
+          if (!modalDisposed && generation === paginationGeneration)
+            paginationState = "paused";
+        } finally {
+          if (!modalDisposed && generation === paginationGeneration) {
+            if (paginationState === "loadingMore") paginationState = "ready";
+            if (searchActive) render();
+            else {
+              setLoadingMoreSpinner(false);
+              scheduleAutoLoad();
+            }
+          }
+        }
+      }
+
+      function scheduleAutoLoad() {
+        if (
+          !pagination ||
+          autoLoadScheduled ||
+          modalDisposed ||
+          paginationState !== "ready" ||
+          !paginationHasMore ||
+          searchActive
+        )
+          return;
+        autoLoadScheduled = true;
+        setTimeout(() => {
+          autoLoadScheduled = false;
+          if (
+            !modalDisposed &&
+            paginationState === "ready" &&
+            paginationHasMore &&
+            !searchActive &&
+            tableContainer.clientHeight > 0 &&
+            tableContainer.scrollHeight <= tableContainer.clientHeight + 1
+          )
+            void loadMore();
+        }, 0);
+      }
+
+      tableBody.addEventListener("click", (event) => {
+        if (!(event.target instanceof Element)) return;
+        const row = event.target.closest(".experiment-row");
+        if (!row) return;
+        const id = row.getAttribute("data-project-id");
+        const displayedProjects = searchActive ? searchResults : loadedProjects;
+        const project = displayedProjects.find(
+          (candidate) => candidate.id.toString() === id,
+        );
+        if (project) {
+          modalDisposed = true;
+          if (debounceTimer !== null) clearTimeout(debounceTimer);
+          Swal.close();
+          onSelect(project);
+        }
+      });
+
+      table
+        .querySelectorAll<HTMLButtonElement>("[data-sort-key]")
+        .forEach((button) => {
+          button.addEventListener("click", () => {
+            const key = button.dataset.sortKey as SortKey;
+            if (sortKey === key)
+              sortDirection = sortDirection === "asc" ? "desc" : "asc";
+            else {
+              sortKey = key;
+              sortDirection = "asc";
+            }
+            render();
+          });
+        });
+
+      minimumInput.addEventListener("input", () => {
+        if (minimumInput.validity.badInput) {
+          minimumInput.value = String(minimumCsvFiles);
+          return;
+        }
+        if (minimumInput.value === "") {
+          // An empty field imposes no minimum while the scientist types.
+          minimumCsvFiles = 0;
+        } else {
+          const value = Number(minimumInput.value);
+          if (!Number.isInteger(value) || value < 0) {
+            minimumInput.value = String(minimumCsvFiles);
+            return;
+          }
+          minimumCsvFiles = value;
+        }
+        render();
+      });
+      minimumInput.addEventListener("blur", () => {
+        if (minimumInput.value === "") minimumInput.value = "0";
+      });
+
+      tableContainer.addEventListener("scroll", () => {
+        if (
+          (paginationState !== "ready" && paginationState !== "paused") ||
+          !paginationHasMore ||
+          searchActive
+        )
+          return;
+        const distFromBottom =
+          tableContainer.scrollHeight -
+          tableContainer.scrollTop -
+          tableContainer.clientHeight;
+        if (distFromBottom < 200) {
+          paginationState = "ready";
+          void loadMore();
+        }
+      });
+
+      searchInput.addEventListener("input", () => {
+        const term = searchInput.value;
+        if (!user) {
+          localQuery = term.toLowerCase();
+          applyLocalRowFilter();
           return;
         }
 
+        localQuery = "";
         if (debounceTimer !== null) clearTimeout(debounceTimer);
+        const sequence = ++searchSequence;
+        if (!term) {
+          searchActive = false;
+          searching = false;
+          searchResults = [];
+          render();
+          return;
+        }
+
+        searchActive = true;
+        searching = true;
+        searchResults = [];
+        render();
         debounceTimer = setTimeout(async () => {
-          if (!term) {
-            isSearchActive = false;
-            tableBody.innerHTML = buildTableRows(list, selectedId);
-            attachRowHandlers(tableBody, list, onSelect);
-            return;
-          }
-          isSearchActive = true;
-
-          document.getElementById("experiment-spinner-row")?.remove();
-          tableBody.insertAdjacentHTML(
-            "beforeend",
-            `<tr id="experiment-spinner-row"><td colspan="2" class="experiment-spinner-cell">
-              <i class="bi bi-arrow-clockwise icon-spin"></i>
-            </td></tr>`,
-          );
-
           try {
             const results = await searchProjectsByName(user, term);
-            document.getElementById("experiment-spinner-row")?.remove();
-            const experiments = results.filter(isExperiment);
-            tableBody.innerHTML = buildTableRows(experiments, selectedId);
-            attachRowHandlers(tableBody, experiments, onSelect);
+            if (modalDisposed || sequence !== searchSequence) return;
+            searchResults = results.filter(isExperiment);
+            requestCsvCounts(searchResults);
           } catch {
-            document.getElementById("experiment-spinner-row")?.remove();
-            tableBody.innerHTML = buildTableRows([]);
+            if (!modalDisposed && sequence === searchSequence)
+              searchResults = [];
+          } finally {
+            if (!modalDisposed && sequence === searchSequence) {
+              searching = false;
+              render();
+            }
           }
         }, 300);
       });
-
-      attachRowHandlers(tableBody, list, onSelect);
-
-      let paginationHasMore = pagination?.hasMore ?? false;
-      let isLoadingMore = false;
-
-      if (pagination) {
-        const tableContainer = document.querySelector(
-          ".experiment-table-container",
-        ) as HTMLElement;
-
-        tableContainer?.addEventListener("scroll", async () => {
-          if (isLoadingMore || !paginationHasMore || isSearchActive) return;
-          const distFromBottom =
-            tableContainer.scrollHeight -
-            tableContainer.scrollTop -
-            tableContainer.clientHeight;
-          if (distFromBottom < 200) {
-            isLoadingMore = true;
-            tableBody.insertAdjacentHTML(
-              "beforeend",
-              `<tr id="experiment-spinner-row"><td colspan="2" class="experiment-spinner-cell">
-                <i class="bi bi-arrow-clockwise icon-spin"></i>
-              </td></tr>`,
-            );
-            const { projects: newProjects, hasMore: nextHasMore } =
-              await pagination.loadMore();
-            document.getElementById("experiment-spinner-row")?.remove();
-            tableBody.insertAdjacentHTML(
-              "beforeend",
-              buildTableRows(newProjects, selectedId),
-            );
-            attachRowHandlers(tableBody, newProjects, onSelect);
-            paginationHasMore = nextHasMore;
-            isLoadingMore = false;
-          }
-        });
-      }
 
       refreshBtn.addEventListener("click", async () => {
         refreshBtn.disabled = true;
         refreshBtn.innerHTML =
           '<i class="bi bi-arrow-clockwise icon-spin"></i>';
-
-        const freshList = await onRefresh();
-        tableBody.innerHTML = buildTableRows(freshList, selectedId);
-        attachRowHandlers(tableBody, freshList, onSelect);
-
-        if (pagination) {
-          pagination.onReset();
-          paginationHasMore = pagination.hasMore;
-          isLoadingMore = false;
-        }
-
+        if (debounceTimer !== null) clearTimeout(debounceTimer);
+        searchSequence++;
+        searchActive = false;
+        searching = false;
+        searchResults = [];
+        localQuery = "";
         searchInput.value = "";
-        isSearchActive = false;
 
-        const term = searchInput.value.toLowerCase();
-        if (term) {
-          tableBody.querySelectorAll(".experiment-row").forEach((row) => {
-            const name = row
-              .querySelector(".experiment-name-cell")!
-              .textContent!.toLowerCase();
-            const date = row
-              .querySelector(".experiment-date-cell")!
-              .textContent!.toLowerCase();
-            (row as HTMLElement).style.display =
-              name.includes(term) || date.includes(term) ? "" : "none";
-          });
+        // Refresh both the study list and its now-possibly-stale CSV counts.
+        countGeneration++;
+        csvCounts.clear();
+        countQueue.length = 0;
+        requestedCounts.clear();
+        paginationGeneration++;
+        paginationState = "refreshing";
+
+        try {
+          const freshList = await onRefresh();
+          if (modalDisposed) return;
+          loadedProjects = freshList.filter(isExperiment);
+          requestCsvCounts(loadedProjects);
+        } finally {
+          if (!modalDisposed) {
+            if (pagination) {
+              pagination.onReset();
+              paginationHasMore = pagination.hasMore;
+            }
+            paginationState = "ready";
+            refreshBtn.innerHTML = "Refresh";
+            refreshBtn.disabled = false;
+            render();
+          }
         }
-
-        refreshBtn.innerHTML = "Refresh";
-        refreshBtn.disabled = false;
       });
 
+      cleanupModal = () => {
+        modalDisposed = true;
+        if (debounceTimer !== null) clearTimeout(debounceTimer);
+      };
+      requestCsvCounts(loadedProjects);
+      render();
       searchInput.focus();
     },
+    willClose: () => cleanupModal(),
   });
 };
 
@@ -346,6 +694,7 @@ export const Dropdown = ({
     const experiments = resolvedList.filter(isExperiment);
     const totalPages = user?.totalProjectPages ?? 1;
     let nextPage = 2;
+    let pageRequestGeneration = 0;
     openModal(
       experiments,
       (proj) => {
@@ -355,16 +704,22 @@ export const Dropdown = ({
       totalPages > 1
         ? {
             loadMore: async () => {
-              const projects = await getProjectsPage(user!, nextPage);
-              nextPage++;
+              const generation = pageRequestGeneration;
+              const requestedPage = nextPage;
+              const projects = await getProjectsPage(user!, requestedPage);
+              // A request that finishes after Refresh must not advance the
+              // newly reset cursor and skip page 2.
+              if (generation === pageRequestGeneration)
+                nextPage = requestedPage + 1;
               return {
                 projects,
-                hasMore: nextPage <= totalPages,
+                hasMore: requestedPage < totalPages,
               };
             },
             hasMore: true,
             onReset: () => {
               nextPage = 2;
+              pageRequestGeneration++;
             },
           }
         : undefined,

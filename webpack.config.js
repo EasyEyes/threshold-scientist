@@ -39,15 +39,34 @@ const readPhraseAnalysisParameters = () => {
 
 const DEPLOYMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
-const compilerFirebaseDefinitions = () => {
+// Public Firebase web-app identifiers used by the deployed compiler. Local
+// development can keep using the legacy API key/database URL variables.
+const DEVELOPMENT_FIREBASE_DEFAULTS = {
+  authDomain: "easyeyes-compiler.firebaseapp.com",
+  databaseURL: "https://easyeyes-compiler-default-rtdb.firebaseio.com",
+  projectId: "easyeyes-compiler",
+  appId: "1:930762152800:web:5c8228f0e264df736d9c05",
+};
+
+const compilerFirebaseDefinitions = (development = false) => {
   const rawConfig = process.env.FIREBASE_COMPILER_CONFIG;
   let firebaseConfig;
-  try {
-    firebaseConfig = JSON.parse(rawConfig);
-  } catch {
-    throw new Error(
-      "FIREBASE_COMPILER_CONFIG is required and must be valid JSON",
-    );
+  if (development && !rawConfig) {
+    firebaseConfig = {
+      apiKey: process.env.FIREBASE_API_KEY || "",
+      ...DEVELOPMENT_FIREBASE_DEFAULTS,
+      databaseURL:
+        process.env.FIREBASE_DATABASE_URL ||
+        DEVELOPMENT_FIREBASE_DEFAULTS.databaseURL,
+    };
+  } else {
+    try {
+      firebaseConfig = JSON.parse(rawConfig);
+    } catch {
+      throw new Error(
+        "FIREBASE_COMPILER_CONFIG is required and must be valid JSON",
+      );
+    }
   }
 
   const requiredFields = [
@@ -279,7 +298,7 @@ module.exports = (env) => {
             redirect_uri("http%3A%2F%2Flocalhost%3A5500%2Fredirect"),
           ),
           "process.env.GITHUB_PAT": JSON.stringify(""),
-          ...compilerFirebaseDefinitions(),
+          ...compilerFirebaseDefinitions(true),
           "process.env.FIREBASE_API_KEY_SOUND": JSON.stringify(
             process.env.FIREBASE_API_KEY_SOUND || "",
           ),

@@ -266,3 +266,56 @@ describe("gitlabUtils - Upload Progress", () => {
     });
   });
 });
+
+describe("getDataFolderCsvLength", () => {
+  it("reports data-folder failures when strict error handling is requested", async () => {
+    const {
+      getDataFolderCsvLength,
+    } = require("../../threshold/preprocess/gitlabUtils");
+    const {
+      GitLabOAuthClient,
+    } = require("../../threshold/preprocess/auth/gitlabOAuthClient");
+    const failure = new Error("Pavlovia unavailable");
+    const client = {
+      apiRequest: jest.fn().mockRejectedValue(failure),
+      getAccessToken: jest.fn().mockReturnValue("test-token"),
+    };
+    GitLabOAuthClient.loadFromStorage.mockReturnValue(client);
+
+    await expect(
+      getDataFolderCsvLength(
+        { accessToken: "test-token" },
+        { id: 42 },
+        { throwOnError: true },
+      ),
+    ).rejects.toThrow("Pavlovia unavailable");
+  });
+
+  it("counts only CSV files, not other entries with csv in their names", async () => {
+    const {
+      getDataFolderCsvLength,
+    } = require("../../threshold/preprocess/gitlabUtils");
+    const {
+      GitLabOAuthClient,
+    } = require("../../threshold/preprocess/auth/gitlabOAuthClient");
+    const response = {
+      json: jest.fn().mockResolvedValue([
+        { name: "session.csv", type: "blob" },
+        { name: "SESSION.CSV", type: "blob" },
+        { name: "session.csv.gz", type: "blob" },
+        { name: "csv-notes.txt", type: "blob" },
+        { name: "archive.csv", type: "tree" },
+      ]),
+      headers: { get: jest.fn().mockReturnValue(null) },
+    };
+    const client = {
+      apiRequest: jest.fn().mockResolvedValue(response),
+      getAccessToken: jest.fn().mockReturnValue("test-token"),
+    };
+    GitLabOAuthClient.loadFromStorage.mockReturnValue(client);
+
+    await expect(
+      getDataFolderCsvLength({ accessToken: "test-token" }, { id: 42 }),
+    ).resolves.toEqual([2, false]);
+  });
+});
