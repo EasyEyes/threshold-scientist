@@ -16,6 +16,7 @@ import {
   isWorkbookSpreadsheetFileName,
   spreadsheetFormatOf,
 } from "../../threshold/preprocess/spreadsheet/validators";
+import { isRtf, readRtf } from "../../threshold/preprocess/spreadsheet/rtf";
 import {
   flattenZipEntries,
   isSourceArchiveFileName,
@@ -171,13 +172,20 @@ const classifyDroppedFile = async (file: File): Promise<DroppedFileKind> => {
 };
 
 /**
- * The first column of a spreadsheet's first sheet (the parameter column of an
- * experiment table). An .xlsx upload is stored in the repository as its first
- * sheet's rows in JSON, under the .xlsx name (fileUtils.readXLSXFile); a
- * workbook a scientist dropped or exported is the real thing.
+ * The first column of a spreadsheet's first sheet, or an RTF document's first
+ * table (the parameter column of an experiment table). An .xlsx upload is
+ * stored in the repository as its first sheet's rows in JSON, under the .xlsx
+ * name (fileUtils.readXLSXFile); a workbook a scientist dropped or exported is
+ * the real thing.
  */
 const firstColumnOf = async (file: File): Promise<unknown[]> => {
   const format = spreadsheetFormatOf(file.name);
+  if (format === "rtf") {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (!isRtf(bytes)) return [];
+    const [table = []] = readRtf(bytes).tables;
+    return table.map((row) => row[0]);
+  }
   if (format === "xlsx") {
     const text = await file.text();
     if (text.trimStart().startsWith("["))
