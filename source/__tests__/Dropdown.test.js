@@ -15,6 +15,7 @@ jest.mock("../../threshold/preprocess/user", () => ({
 }));
 
 jest.mock("../../threshold/preprocess/gitlabUtils", () => ({
+  getDataFolderCsvLength: jest.fn().mockResolvedValue([1, false]),
   getProjectsPage: jest.fn(),
 }));
 
@@ -26,7 +27,10 @@ import React from "react";
 import { render, waitFor, fireEvent, act } from "@testing-library/react";
 import { Dropdown } from "../components/Dropdown";
 import Swal from "sweetalert2";
-import { getProjectsPage } from "../../threshold/preprocess/gitlabUtils";
+import {
+  getDataFolderCsvLength,
+  getProjectsPage,
+} from "../../threshold/preprocess/gitlabUtils";
 import { searchProjectsByName } from "../../threshold/preprocess/gitlabSearch";
 
 // jsdom does not ship BroadcastChannel
@@ -82,6 +86,7 @@ function makeUser(totalProjectPages = 2) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  getDataFolderCsvLength.mockResolvedValue([1, false]);
   document.body.innerHTML = "";
   mockSwalOpen();
 });
@@ -114,6 +119,29 @@ describe("Dropdown – search filtering", () => {
     const rowB = document.querySelector("[data-project-id='2']");
     expect(rowA.style.display).not.toBe("none");
     expect(rowB.style.display).toBe("none");
+  });
+
+  it("restores hidden rows when the client-side search is cleared", async () => {
+    const { container } = render(
+      <Dropdown
+        projectList={PAGE_1}
+        selected={null}
+        setSelectedProject={jest.fn()}
+      />,
+    );
+
+    await act(async () => {
+      fireEvent.click(container.querySelector("button"));
+    });
+    await waitFor(() => expect(Swal.fire).toHaveBeenCalledTimes(1));
+
+    const searchInput = document.getElementById("experiment-search");
+    fireEvent.input(searchInput, { target: { value: "Experiment A" } });
+    const rowB = document.querySelector("[data-project-id='2']");
+    expect(rowB.style.display).toBe("none");
+
+    fireEvent.input(searchInput, { target: { value: "" } });
+    expect(rowB.style.display).not.toBe("none");
   });
 
   it("calls searchProjectsByName (not client-side filter) when user is provided", async () => {
@@ -773,5 +801,503 @@ describe("Dropdown – debounced API search", () => {
     expect(setSelectedProject).toHaveBeenCalledWith(searchResult);
 
     jest.useRealTimers();
+  });
+});
+
+describe("Dropdown – CSV counts, sorting, and minimum filter", () => {
+  const openPicker = async (user = makeUser(1)) => {
+    const { container } = render(
+      <Dropdown
+        projectList={PAGE_1}
+        selected={null}
+        setSelectedProject={jest.fn()}
+        user={user}
+      />,
+    );
+    await act(async () => {
+      fireEvent.click(container.querySelector("button"));
+    });
+    await waitFor(() => expect(Swal.fire).toHaveBeenCalledTimes(1));
+  };
+
+  const rowIds = () =>
+    [...document.querySelectorAll(".experiment-row")].map((row) =>
+      row.getAttribute("data-project-id"),
+    );
+
+  it("uses study wording and provides three sortable headings", async () => {
+    await openPicker();
+
+    expect(Swal.fire.mock.calls[0][0].title).toBe("Select a study");
+    expect(document.getElementById("experiment-search").placeholder).toBe(
+      "Search studies …",
+    );
+    expect(
+      [...document.querySelectorAll(".experiment-sort-button")].map(
+        (button) => button.childNodes[0].textContent,
+      ),
+    ).toEqual(["Study name", "# of CSV files", "Date"]);
+
+    const minimum = document.getElementById("experiment-csv-min");
+    expect(minimum.value).toBe("1");
+    expect(minimum.min).toBe("0");
+    expect(minimum.step).toBe("1");
+  });
+
+  it("shows CSV counts and hides only studies below the minimum", async () => {
+    getDataFolderCsvLength.mockImplementation(async (_user, project) => [
+      project.id === 1 ? 0 : 7,
+      false,
+    ]);
+    await openPicker();
+
+    await waitFor(() =>
+      expect(
+        document.querySelector(
+          "[data-project-id='2'] .experiment-csv-count-cell",
+        ),
+      ).toHaveTextContent("7"),
+    );
+    expect(document.querySelector("[data-project-id='1']")).toBeNull();
+
+    const minimum = document.getElementById("experiment-csv-min");
+    fireEvent.input(minimum, { target: { value: "0" } });
+    expect(document.querySelector("[data-project-id='1']")).toBeInTheDocument();
+    expect(
+      document.querySelector(
+        "[data-project-id='1'] .experiment-csv-count-cell",
+      ),
+    ).toHaveTextContent("0");
+
+    fireEvent.input(minimum, { target: { value: "8" } });
+    expect(document.querySelectorAll(".experiment-row")).toHaveLength(0);
+    expect(document.querySelector(".experiment-empty-cell")).toHaveTextContent(
+      "No studies found.",
+    );
+
+    fireEvent.input(minimum, { target: { value: "0" } });
+    fireEvent.input(minimum, { target: { value: "-1" } });
+    expect(minimum.value).toBe("0");
+    expect(rowIds()).toHaveLength(2);
+  });
+
+  it("sorts the whole table by every heading and reverses on a second click", async () => {
+    getDataFolderCsvLength.mockImplementation(async (_user, project) => [
+      project.id === 1 ? 2 : 10,
+      false,
+    ]);
+    await openPicker();
+    await waitFor(() => {
+      expect(
+        document.querySelector(
+          "[data-project-id='1'] .experiment-csv-count-cell",
+        ),
+      ).toHaveTextContent("2");
+      expect(
+        document.querySelector(
+          "[data-project-id='2'] .experiment-csv-count-cell",
+        ),
+      ).toHaveTextContent("10");
+    });
+
+    // The initial list is newest first.
+    expect(rowIds()).toEqual(["2", "1"]);
+
+    fireEvent.click(document.querySelector("[data-sort-key='name']"));
+    expect(rowIds()).toEqual(["1", "2"]);
+    fireEvent.click(document.querySelector("[data-sort-key='name']"));
+    expect(rowIds()).toEqual(["2", "1"]);
+
+    fireEvent.click(document.querySelector("[data-sort-key='csvCount']"));
+    expect(rowIds()).toEqual(["1", "2"]);
+    fireEvent.click(document.querySelector("[data-sort-key='csvCount']"));
+    expect(rowIds()).toEqual(["2", "1"]);
+
+    fireEvent.click(document.querySelector("[data-sort-key='date']"));
+    expect(rowIds()).toEqual(["1", "2"]);
+    fireEvent.click(document.querySelector("[data-sort-key='date']"));
+    expect(rowIds()).toEqual(["2", "1"]);
+  });
+
+  it("re-sorts rows when CSV counts arrive after count sorting is selected", async () => {
+    const pending = {};
+    getDataFolderCsvLength.mockImplementation(
+      (_user, project) =>
+        new Promise((resolve) => {
+          pending[project.id] = resolve;
+        }),
+    );
+    await openPicker();
+
+    fireEvent.click(document.querySelector("[data-sort-key='csvCount']"));
+    expect(rowIds()).toEqual(["1", "2"]);
+
+    await act(async () => {
+      pending[2]([1, false]);
+      pending[1]([100, false]);
+    });
+    await waitFor(() => {
+      expect(
+        document.querySelector(
+          "[data-project-id='1'] .experiment-csv-count-cell",
+        ),
+      ).toHaveTextContent("100");
+      expect(
+        document.querySelector(
+          "[data-project-id='2'] .experiment-csv-count-cell",
+        ),
+      ).toHaveTextContent("1");
+    });
+    expect(rowIds()).toEqual(["2", "1"]);
+  });
+
+  it("applies the CSV minimum to server search results", async () => {
+    jest.useFakeTimers();
+    searchProjectsByName.mockResolvedValue([
+      { id: 5, name: "No data", created_at: "2024-01-01T00:00:00Z" },
+      { id: 6, name: "Has data", created_at: "2024-01-02T00:00:00Z" },
+    ]);
+    getDataFolderCsvLength.mockImplementation(async (_user, project) => [
+      project.id === 5 ? 0 : 3,
+      false,
+    ]);
+    await openPicker();
+
+    fireEvent.input(document.getElementById("experiment-search"), {
+      target: { value: "data" },
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(300);
+    });
+
+    await waitFor(() =>
+      expect(
+        document.querySelector(
+          "[data-project-id='6'] .experiment-csv-count-cell",
+        ),
+      ).toHaveTextContent("3"),
+    );
+    expect(document.querySelector("[data-project-id='5']")).toBeNull();
+    jest.useRealTimers();
+  });
+
+  it("keeps studies visible when their CSV counts are unavailable", async () => {
+    getDataFolderCsvLength.mockRejectedValue(new Error("Pavlovia unavailable"));
+    const user = makeUser(1);
+    await openPicker(user);
+
+    await waitFor(() =>
+      expect(
+        document.querySelector(
+          "[data-project-id='1'] .experiment-csv-count-cell",
+        ),
+      ).toHaveTextContent("—"),
+    );
+    expect(rowIds()).toHaveLength(2);
+    expect(getDataFolderCsvLength).toHaveBeenCalledWith(
+      user,
+      expect.objectContaining({ id: 1 }),
+      { throwOnError: true },
+    );
+  });
+  it("preserves existing row nodes as CSV counts arrive", async () => {
+    const pending = {};
+    getDataFolderCsvLength.mockImplementation(
+      (_user, project) =>
+        new Promise((resolve) => {
+          pending[project.id] = resolve;
+        }),
+    );
+    await openPicker();
+    const firstRow = document.querySelector("[data-project-id='1']");
+    const secondRow = document.querySelector("[data-project-id='2']");
+
+    await act(async () => {
+      pending[1]([1, false]);
+    });
+    await waitFor(() =>
+      expect(
+        document.querySelector(
+          "[data-project-id='1'] .experiment-csv-count-cell",
+        ),
+      ).toHaveTextContent("1"),
+    );
+    expect(document.querySelector("[data-project-id='1']")).toBe(firstRow);
+    expect(document.querySelector("[data-project-id='2']")).toBe(secondRow);
+
+    await act(async () => {
+      pending[2]([7, false]);
+    });
+    await waitFor(() =>
+      expect(
+        document.querySelector(
+          "[data-project-id='2'] .experiment-csv-count-cell",
+        ),
+      ).toHaveTextContent("7"),
+    );
+    expect(document.querySelector("[data-project-id='1']")).toBe(firstRow);
+    expect(document.querySelector("[data-project-id='2']")).toBe(secondRow);
+  });
+});
+
+describe("Dropdown – adversarial regressions", () => {
+  it("does not append list rows or clear the spinner during an active search", async () => {
+    jest.useFakeTimers();
+    let resolvePage;
+    getProjectsPage.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolvePage = resolve;
+      }),
+    );
+    let resolveSearch;
+    searchProjectsByName.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveSearch = resolve;
+      }),
+    );
+    const user = makeUser(2);
+    const { container } = render(
+      <Dropdown
+        projectList={PAGE_1}
+        selected={null}
+        setSelectedProject={jest.fn()}
+        user={user}
+      />,
+    );
+    await act(async () => {
+      fireEvent.click(container.querySelector("button"));
+    });
+    scrollNearBottom(document.querySelector(".experiment-table-container"));
+    await waitFor(() => expect(getProjectsPage).toHaveBeenCalledTimes(1));
+
+    fireEvent.input(document.getElementById("experiment-search"), {
+      target: { value: "Page2" },
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(300);
+    });
+    expect(searchProjectsByName).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolvePage(PAGE_2);
+    });
+    const appendedDuringSearch = Boolean(
+      document.querySelector("[data-project-id='10']"),
+    );
+    const spinnerDuringSearch = Boolean(
+      document.getElementById("experiment-spinner-row"),
+    );
+    await act(async () => {
+      resolveSearch([]);
+    });
+
+    expect(appendedDuringSearch).toBe(false);
+    expect(spinnerDuringSearch).toBe(true);
+  });
+
+  it("appends older studies below existing rows without recreating them", async () => {
+    let resolvePage;
+    getProjectsPage.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolvePage = resolve;
+      }),
+    );
+    const user = makeUser(2);
+    const { container } = render(
+      <Dropdown
+        projectList={PAGE_1}
+        selected={null}
+        setSelectedProject={jest.fn()}
+        user={user}
+      />,
+    );
+    await act(async () => {
+      fireEvent.click(container.querySelector("button"));
+    });
+    const recentRow = document.querySelector("[data-project-id='2']");
+    const tableContainer = document.querySelector(
+      ".experiment-table-container",
+    );
+    scrollNearBottom(tableContainer);
+    await waitFor(() => expect(getProjectsPage).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      resolvePage([
+        { id: 10, name: "Older study", created_at: "2023-01-01T00:00:00Z" },
+      ]);
+    });
+    await waitFor(() =>
+      expect(document.querySelector("[data-project-id='10']")).toBeVisible(),
+    );
+    const ids = [...document.querySelectorAll(".experiment-row")].map((row) =>
+      row.getAttribute("data-project-id"),
+    );
+    expect(ids).toEqual(["2", "1", "10"]);
+    expect(document.querySelector("[data-project-id='2']")).toBe(recentRow);
+  });
+
+  it("selects the fresh search-result object when it duplicates a loaded project", async () => {
+    jest.useFakeTimers();
+    const loadedProject = {
+      ...PAGE_1[0],
+      last_activity_at: "2024-01-01T00:00:00Z",
+    };
+    const freshSearchResult = {
+      ...PAGE_1[0],
+      last_activity_at: "2024-02-01T00:00:00Z",
+    };
+    searchProjectsByName.mockResolvedValue([freshSearchResult]);
+    const setSelectedProject = jest.fn();
+    const user = makeUser(1);
+    const { container } = render(
+      <Dropdown
+        projectList={[loadedProject, PAGE_1[1]]}
+        selected={null}
+        setSelectedProject={setSelectedProject}
+        user={user}
+      />,
+    );
+
+    await act(async () => {
+      fireEvent.click(container.querySelector("button"));
+    });
+    fireEvent.input(document.getElementById("experiment-search"), {
+      target: { value: "Experiment A" },
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(300);
+    });
+    await waitFor(() =>
+      expect(
+        document.querySelector("[data-project-id='1']"),
+      ).toBeInTheDocument(),
+    );
+
+    fireEvent.click(document.querySelector("[data-project-id='1']"));
+    expect(setSelectedProject).toHaveBeenCalledWith(freshSearchResult);
+  });
+
+  it("does not let a stale page request advance pagination after refresh", async () => {
+    let resolveStalePage;
+    const stalePage = new Promise((resolve) => {
+      resolveStalePage = resolve;
+    });
+    getProjectsPage.mockReturnValueOnce(stalePage).mockResolvedValue(PAGE_2);
+    const user = makeUser(3);
+    const { container } = render(
+      <Dropdown
+        projectList={PAGE_1}
+        selected={null}
+        setSelectedProject={jest.fn()}
+        user={user}
+      />,
+    );
+
+    await act(async () => {
+      fireEvent.click(container.querySelector("button"));
+    });
+    const tableContainer = document.querySelector(
+      ".experiment-table-container",
+    );
+    scrollNearBottom(tableContainer);
+    await waitFor(() =>
+      expect(getProjectsPage).toHaveBeenNthCalledWith(1, user, 2),
+    );
+
+    const refreshButton = document.getElementById("experiment-refresh-btn");
+    fireEvent.click(refreshButton);
+    await waitFor(() => expect(refreshButton.disabled).toBe(false));
+    await act(async () => {
+      resolveStalePage(PAGE_2);
+    });
+
+    scrollNearBottom(tableContainer);
+    await waitFor(() => expect(getProjectsPage).toHaveBeenCalledTimes(2));
+    expect(getProjectsPage).toHaveBeenNthCalledWith(2, user, 2);
+  });
+
+  it("auto-fills a short viewport but does not automatically retry a failed page", async () => {
+    jest.useFakeTimers();
+    getProjectsPage.mockRejectedValue(new Error("offline"));
+    const user = makeUser(2);
+    const { container } = render(
+      <Dropdown
+        projectList={PAGE_1}
+        selected={null}
+        setSelectedProject={jest.fn()}
+        user={user}
+      />,
+    );
+
+    await act(async () => {
+      fireEvent.click(container.querySelector("button"));
+    });
+    const tableContainer = document.querySelector(
+      ".experiment-table-container",
+    );
+    Object.defineProperties(tableContainer, {
+      clientHeight: { configurable: true, get: () => 400 },
+      scrollHeight: { configurable: true, get: () => 0 },
+    });
+
+    await act(async () => {
+      jest.runOnlyPendingTimers();
+    });
+    expect(getProjectsPage).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      jest.runOnlyPendingTimers();
+    });
+    expect(getProjectsPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks pagination until a pending refresh has reset the cursor", async () => {
+    let resolveStalePage;
+    const stalePage = new Promise((resolve) => {
+      resolveStalePage = resolve;
+    });
+    let resolveRefresh;
+    const refresh = new Promise((resolve) => {
+      resolveRefresh = resolve;
+    });
+    getProjectsPage.mockReturnValueOnce(stalePage).mockResolvedValue(PAGE_2);
+    const user = makeUser(3);
+    user.initProjectList = jest.fn().mockReturnValue(refresh);
+    const { container } = render(
+      <Dropdown
+        projectList={PAGE_1}
+        selected={null}
+        setSelectedProject={jest.fn()}
+        user={user}
+      />,
+    );
+
+    await act(async () => {
+      fireEvent.click(container.querySelector("button"));
+    });
+    const tableContainer = document.querySelector(
+      ".experiment-table-container",
+    );
+    scrollNearBottom(tableContainer);
+    await waitFor(() => expect(getProjectsPage).toHaveBeenCalledTimes(1));
+
+    const refreshButton = document.getElementById("experiment-refresh-btn");
+    fireEvent.click(refreshButton);
+    await act(async () => {
+      resolveStalePage(PAGE_2);
+    });
+
+    // Do not paginate the stale list while its replacement is still loading.
+    scrollNearBottom(tableContainer);
+    const callsDuringRefresh = getProjectsPage.mock.calls.length;
+    await act(async () => {
+      resolveRefresh(true);
+    });
+    await waitFor(() => expect(refreshButton.disabled).toBe(false));
+    expect(callsDuringRefresh).toBe(1);
+
+    scrollNearBottom(tableContainer);
+    await waitFor(() => expect(getProjectsPage).toHaveBeenCalledTimes(2));
+    expect(getProjectsPage).toHaveBeenNthCalledWith(2, user, 2);
   });
 });

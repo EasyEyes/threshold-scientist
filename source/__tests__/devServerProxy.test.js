@@ -1,5 +1,7 @@
 const ORIGINAL_FIREBASE_CONFIG = process.env.FIREBASE_COMPILER_CONFIG;
 const ORIGINAL_PROXY_TARGET = process.env.NETLIFY_PROXY_TARGET;
+const ORIGINAL_FIREBASE_API_KEY = process.env.FIREBASE_API_KEY;
+const ORIGINAL_FIREBASE_DATABASE_URL = process.env.FIREBASE_DATABASE_URL;
 
 beforeEach(() => {
   jest.resetModules();
@@ -20,6 +22,12 @@ afterEach(() => {
   if (ORIGINAL_PROXY_TARGET === undefined)
     delete process.env.NETLIFY_PROXY_TARGET;
   else process.env.NETLIFY_PROXY_TARGET = ORIGINAL_PROXY_TARGET;
+  if (ORIGINAL_FIREBASE_API_KEY === undefined)
+    delete process.env.FIREBASE_API_KEY;
+  else process.env.FIREBASE_API_KEY = ORIGINAL_FIREBASE_API_KEY;
+  if (ORIGINAL_FIREBASE_DATABASE_URL === undefined)
+    delete process.env.FIREBASE_DATABASE_URL;
+  else process.env.FIREBASE_DATABASE_URL = ORIGINAL_FIREBASE_DATABASE_URL;
 });
 
 const developmentConfig = () =>
@@ -43,8 +51,30 @@ test("development server proxies Netlify functions to the deployed backend", () 
   ]);
 });
 
-test("development requires the compiler Firebase config", () => {
+test("development builds public Firebase defaults from legacy settings", () => {
   process.env.FIREBASE_COMPILER_CONFIG = "";
+  process.env.FIREBASE_API_KEY = "legacy-compiler-key";
+  process.env.FIREBASE_DATABASE_URL = "https://legacy.firebaseio.com";
+
+  const config = developmentConfig();
+  const plugin = config.plugins.find(
+    (candidate) =>
+      candidate.definitions?.["process.env.FIREBASE_COMPILER_CONFIG"],
+  );
+  const embedded = JSON.parse(
+    JSON.parse(plugin.definitions["process.env.FIREBASE_COMPILER_CONFIG"]),
+  );
+  expect(embedded).toEqual({
+    apiKey: "legacy-compiler-key",
+    authDomain: "easyeyes-compiler.firebaseapp.com",
+    databaseURL: "https://legacy.firebaseio.com",
+    projectId: "easyeyes-compiler",
+    appId: "1:930762152800:web:5c8228f0e264df736d9c05",
+  });
+});
+
+test("development rejects malformed explicit Firebase JSON", () => {
+  process.env.FIREBASE_COMPILER_CONFIG = "not JSON";
   expect(developmentConfig).toThrow("FIREBASE_COMPILER_CONFIG is required");
 });
 
