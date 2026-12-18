@@ -286,12 +286,24 @@ resources, grid focus) and returns a `ToolOutcome`.
 | `list_resources`                          | EasyEyesResources + files dropped in the Studio                                                                                                                              | no            |
 | `ask_user`                                | Ends the turn with a question and option buttons; the scientist's next message is the tool result                                                                            | no            |
 
-**Every tool is strict.** The definitions are written in plain JSON Schema
-and go to the model through `strictTool` (`assistant/strictSchema.ts`),
-which closes every object, lists `required`, turns `type` arrays into
-`anyOf`, and sets `strict: true`; the model API then guarantees that each
-`tool_use.input` matches, so a malformed call is refused upstream instead of
-costing a round. `apply_knobs` gets one typed branch per knob
+**Tools are strict where the API allows.** The definitions are written in
+plain JSON Schema and go to the model through `strictWithinLimits`
+(`assistant/strictSchema.ts`), which gives every tool the strict form of its
+schema — every object closed, `required` listed, `type` arrays as `anyOf` —
+and sets `strict: true` on as many as fit. For a strict tool the model API
+guarantees that each `tool_use.input` matches, so a malformed call is
+refused upstream instead of costing a round. Strict mode is rationed,
+though: the API compiles all strict schemas of a request into one grammar
+and rejects the whole request with a 400 — before the model runs, so the
+assistant answers nothing at all — when together they hold more than 20
+strict tools, 24 optional parameters or 16 union-typed parameters
+(`STRICT_LIMITS`). `build_study` and `apply_knobs` each pass those limits
+alone (a spec is mostly optional fields; the knobs are a 23-branch union),
+so they go out as ordinary tools with the same schema, and `buildStudy` and
+the knobs check what arrives; the small tools stay strict. The flag is
+decided in request order, base tools first, so switching a skill on never
+changes the base tools (the cached prefix holds), and a test keeps every
+request within the limits. `apply_knobs` gets one typed branch per knob
 (`knobCallSchema`, from each `KnobArg`'s `schema`), with the knob's required
 args required. Strict mode cannot express a free-form `{parameter: value}`
 map, so the spec's `set`/`setAll`, a condition's `set` and `add_condition`'s

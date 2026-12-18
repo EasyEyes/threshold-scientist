@@ -150,8 +150,11 @@ const {
 } = require("../studio/assistant/tools");
 const {
   pairsToMap,
+  STRICT_LIMITS,
+  strictCost,
   strictSchema,
   strictTool,
+  strictWithinLimits,
 } = require("../studio/assistant/strictSchema");
 const { KNOBS, knobCallSchema } = require("../studio/builder");
 const { FEASIBILITY_TOOLS } = require("../studio/assistant/feasibilitySkill");
@@ -911,20 +914,151 @@ describe("strict tool schemas", () => {
         walk(v, `${path}.${k}`, problems);
   };
 
-  it("every tool the model gets is strict and strict-mode valid", () => {
-    const skillTools = [
-      ...FEASIBILITY_TOOLS,
-      ...METHODS_TOOLS,
-      ...CODE_TOOLS,
-    ].map(strictTool);
-    const all = [...ASSISTANT_TOOLS, ...skillTools];
+  // What the Studio sends: the base tools, then the tools of the skills on.
+  const SKILL_TOOLS = [...FEASIBILITY_TOOLS, ...METHODS_TOOLS, ...CODE_TOOLS];
+  const requestTools = (skillTools) =>
+    strictWithinLimits([...ASSISTANT_TOOLS, ...skillTools]);
+  // The API's own count, over the tools that go out strict.
+  const strictTotals = (tools) =>
+    tools
+      .filter((t) => t.strict)
+      .reduce(
+        (sum, t) => {
+          const cost = strictCost(t.input_schema);
+          return {
+            tools: sum.tools + 1,
+            optionalParameters:
+              sum.optionalParameters + cost.optionalParameters,
+            unionParameters: sum.unionParameters + cost.unionParameters,
+          };
+        },
+        { tools: 0, optionalParameters: 0, unionParameters: 0 },
+      );
+
+  it("every tool the model gets has a strict-mode valid schema", () => {
+    const all = requestTools(SKILL_TOOLS);
     expect(all.length).toBeGreaterThanOrEqual(15);
     for (const tool of all) {
-      expect(tool.strict).toBe(true);
+      // Strict or not, the flag is `true` or absent — never `false`.
+      expect([true, undefined]).toContain(tool.strict);
       const problems = [];
       walk(tool.input_schema, tool.name, problems);
       expect(problems).toEqual([]);
     }
+  });
+
+  // The API refuses the whole request (400) when its strict schemas
+  // together pass these limits, so no model call would ever succeed.
+  it("a request's strict tools stay within the API's limits, with or without skills", () => {
+    for (const skillTools of [
+      [],
+      FEASIBILITY_TOOLS,
+      METHODS_TOOLS,
+      CODE_TOOLS,
+      SKILL_TOOLS,
+    ]) {
+      const totals = strictTotals(requestTools(skillTools));
+      expect(totals.tools).toBeLessThanOrEqual(STRICT_LIMITS.tools);
+      expect(totals.optionalParameters).toBeLessThanOrEqual(
+        STRICT_LIMITS.optionalParameters,
+      );
+      expect(totals.unionParameters).toBeLessThanOrEqual(
+        STRICT_LIMITS.unionParameters,
+      );
+    }
+  });
+
+  it("tools too complex for strict mode go out as ordinary tools; the simple ones stay strict", () => {
+    const byName = Object.fromEntries(ASSISTANT_TOOLS.map((t) => [t.name, t]));
+    // Each of these alone passes the limits.
+    for (const name of ["build_study", "apply_knobs"]) {
+      const cost = strictCost(byName[name].input_schema);
+      expect(
+        cost.optionalParameters > STRICT_LIMITS.optionalParameters ||
+          cost.unionParameters > STRICT_LIMITS.unionParameters,
+      ).toBe(true);
+      expect(byName[name].strict).toBeUndefined();
+    }
+    for (const name of [
+      "lookup_parameters",
+      "search_parameters",
+      "get_table",
+      "start_from",
+      "edit_table",
+      "list_resources",
+      "ask_user",
+      "set_experiment_name",
+    ])
+      expect(byName[name].strict).toBe(true);
+  });
+
+  it("strictWithinLimits decides each flag from the tools before it, ignoring any flag given", () => {
+    const optional = (n) => ({
+      type: "object",
+      properties: Object.fromEntries(
+        Array.from({ length: n }, (_, i) => [`p${i}`, { type: "string" }]),
+      ),
+    });
+    const union = {
+      type: "object",
+      properties: { v: { type: ["number", "string"] } },
+      required: ["v"],
+    };
+    const out = strictWithinLimits([
+      { name: "a", input_schema: optional(20) },
+      { name: "too_big", input_schema: optional(5), strict: true },
+      { name: "b", input_schema: optional(4) },
+      { name: "c", input_schema: optional(1), strict: false },
+      ...Array.from({ length: 17 }, (_, i) => ({
+        name: `u${i}`,
+        input_schema: union,
+      })),
+    ]);
+    const flags = Object.fromEntries(out.map((t) => [t.name, t.strict]));
+    expect(flags.a).toBe(true);
+    expect(flags.too_big).toBeUndefined(); // 20 + 5 > 24
+    expect(flags.b).toBe(true); // 20 + 4 = 24 still fits
+    expect(flags.c).toBeUndefined(); // the budget is spent
+    expect("strict" in out.find((t) => t.name === "c")).toBe(false);
+    // 16 unions fit; the 17th does not.
+    expect(flags.u15).toBe(true);
+    expect(flags.u16).toBeUndefined();
+    // A non-strict tool still gets the strict-form schema.
+    expect(
+      out.find((t) => t.name === "too_big").input_schema.additionalProperties,
+    ).toBe(false);
+    // Earlier flags do not depend on what follows (the cached prefix holds).
+    expect(strictWithinLimits(out.slice(0, 3)).map((t) => t.strict)).toEqual(
+      out.slice(0, 3).map((t) => t.strict),
+    );
+    // Idempotent.
+    expect(strictWithinLimits(out)).toEqual(out);
+  });
+
+  it("strictCost counts optional properties and unions at any depth", () => {
+    expect(
+      strictCost({
+        type: "object",
+        properties: {
+          a: { type: "string" },
+          b: { type: ["number", "string"] },
+          list: {
+            type: "array",
+            items: {
+              anyOf: [
+                { type: "object", properties: { x: { type: "string" } } },
+                {
+                  type: "object",
+                  properties: { y: { type: "string" } },
+                  required: ["y"],
+                },
+              ],
+            },
+          },
+        },
+        required: ["a"],
+      }),
+    ).toEqual({ optionalParameters: 3, unionParameters: 2 });
   });
 
   it("apply_knobs has one typed branch per knob, with its required args", () => {

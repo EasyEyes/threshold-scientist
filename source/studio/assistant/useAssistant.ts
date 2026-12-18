@@ -25,7 +25,7 @@ import {
   type ToolUseBlock,
 } from "./api";
 import { studioStateBlock, systemBlocks } from "./prompt";
-import { strictTool, type ToolDefinition } from "./strictSchema";
+import { strictWithinLimits, type ToolDefinition } from "./strictSchema";
 import {
   ASSISTANT_TOOLS,
   runTool,
@@ -262,14 +262,15 @@ export function useAssistant(host: AssistantHost) {
               ...(await Promise.all(skills.map((s) => s.systemBlock()))),
             ],
             messages: apiMessages.current,
-            // Every tool goes out strict: the API rejects a call that does
-            // not match its schema, so a bad call never costs a round.
-            tools: [
-              ...(ASSISTANT_TOOLS as unknown as unknown[]),
-              ...skills.flatMap((s) =>
-                (s.tools as readonly ToolDefinition[]).map(strictTool),
-              ),
-            ],
+            // Every tool goes out in strict form, and strict (the API
+            // rejects a call that does not match its schema, so a bad call
+            // never costs a round) as far as the API's limits on strict
+            // schemas allow. The base tools come first, so their flags —
+            // and the cached prefix — are the same with or without skills.
+            tools: strictWithinLimits([
+              ...(ASSISTANT_TOOLS as readonly ToolDefinition[]),
+              ...skills.flatMap((s) => s.tools as readonly ToolDefinition[]),
+            ]),
             // Room for the model's (adaptive) thinking plus a full reply.
             maxTokens: 8192,
           },

@@ -39,7 +39,7 @@ import {
   RECIPES,
   STUDY_SCHEMA,
 } from "../builder";
-import { pairsToMap, strictTool } from "./strictSchema";
+import { pairsToMap, strictWithinLimits } from "./strictSchema";
 import {
   alphabeticalInsertIndex,
   columnDisabledBy,
@@ -190,8 +190,11 @@ export interface EditOperation {
 
 /**
  * The tools as written here, in plain JSON Schema. What the model gets is
- * ASSISTANT_TOOLS below: the same definitions made strict (strictSchema.ts),
- * so the API rejects a malformed call instead of runTool having to.
+ * ASSISTANT_TOOLS below: the same definitions in strict form
+ * (strictSchema.ts), with `strict: true` on as many as the API's limits on
+ * strict schemas allow — for those the API rejects a malformed call; for
+ * the rest (build_study and apply_knobs, whose schemas alone pass the
+ * limits) runTool does.
  */
 const TOOL_DEFINITIONS = [
   {
@@ -359,8 +362,11 @@ const TOOL_DEFINITIONS = [
   },
 ] as const;
 
-/** The tools the model is given: every definition above, strict. */
-export const ASSISTANT_TOOLS = TOOL_DEFINITIONS.map(strictTool);
+/**
+ * The tools the model is given: every definition above in strict form,
+ * strict where the API's limits allow (strictWithinLimits).
+ */
+export const ASSISTANT_TOOLS = strictWithinLimits(TOOL_DEFINITIONS);
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
