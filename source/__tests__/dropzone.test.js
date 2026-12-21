@@ -167,11 +167,19 @@ describe("handleDrop — phrase file detected", () => {
     const bytes = XLSX.write(workbook, { type: "array", bookType: "xlsx" });
     const namedFile = new File([bytes], "Acuity24Fonts.phrases.xlsx");
     namedFile.arrayBuffer = async () => bytes;
+    const refreshedListings = {
+      phrases: { kind: "ready", names: [namedFile.name] },
+    };
+    const {
+      getCommonResourcesNames,
+    } = require("../../threshold/preprocess/gitlabUtils");
+    getCommonResourcesNames.mockResolvedValue(refreshedListings);
+    const addResourcesForApp = jest.fn();
 
     await handleDrop(
       MOCK_USER,
       [namedFile],
-      jest.fn(),
+      addResourcesForApp,
       jest.fn(),
       jest.fn(),
       jest.fn(),
@@ -182,6 +190,11 @@ describe("handleDrop — phrase file detected", () => {
       namedFile,
     ]);
     expect(userRepoFiles.phrases).toEqual([namedFile]);
+    expect(getCommonResourcesNames).toHaveBeenCalledWith(MOCK_USER);
+    expect(addResourcesForApp).toHaveBeenCalledWith(refreshedListings);
+    expect(
+      createOrUpdateCommonResources.mock.invocationCallOrder[0],
+    ).toBeLessThan(addResourcesForApp.mock.invocationCallOrder[0]);
   });
 
   it("skips language translation when the study only requests named phrases", async () => {
@@ -239,17 +252,27 @@ describe("handleDrop — phrase file detected", () => {
     translatePhraseFileApi.mockResolvedValue(translatedFile);
 
     const phraseFile = new File(["original"], "MyStudy.phrases.xlsx");
+    const refreshedListings = {
+      phrases: { kind: "ready", names: [translatedFile.name] },
+    };
+    const {
+      getCommonResourcesNames,
+    } = require("../../threshold/preprocess/gitlabUtils");
+    getCommonResourcesNames.mockResolvedValue(refreshedListings);
+    const addResourcesForApp = jest.fn();
 
     await handleDrop(
       MOCK_USER,
       [phraseFile],
-      jest.fn(),
+      addResourcesForApp,
       jest.fn(),
       jest.fn(),
       jest.fn(),
     );
 
     expect(translatePhraseFileApi).toHaveBeenCalledWith(phraseFile);
+    expect(getCommonResourcesNames).toHaveBeenCalledWith(MOCK_USER);
+    expect(addResourcesForApp).toHaveBeenCalledWith(refreshedListings);
   });
 
   // ── Cycle 2: translated file stored, not the original ─────────────────────
@@ -431,5 +454,84 @@ describe("handleDrop — non-phrase xlsx unaffected", () => {
       MOCK_USER,
       expect.arrayContaining([genericXlsx]),
     );
+  });
+});
+
+describe("handleDrop — overlapping phrase submissions", () => {
+  it("does not let an older listing hide a successfully uploaded phrase", async () => {
+    const XLSX = require("xlsx");
+    const { handleDrop } = require("../components/dropzone");
+    const {
+      createOrUpdateCommonResources,
+      getCommonResourcesNames,
+    } = require("../../threshold/preprocess/gitlabUtils");
+    const makeFile = (name) => {
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(
+        workbook,
+        XLSX.utils.aoa_to_sheet([
+          ["", "Paid"],
+          ["ⓃConsentForm", "Consent.pdf"],
+        ]),
+        "Sheet1",
+      );
+      const bytes = XLSX.write(workbook, {
+        type: "array",
+        bookType: "xlsx",
+      });
+      const file = new File([bytes], name);
+      file.arrayBuffer = async () => bytes;
+      return file;
+    };
+    const first = makeFile("First.phrases.xlsx");
+    const second = makeFile("Second.phrases.xlsx");
+    let finishFirstUpload;
+    const firstUpload = new Promise((resolve) => {
+      finishFirstUpload = resolve;
+    });
+    createOrUpdateCommonResources.mockImplementation((_user, files) =>
+      files[0] === first ? firstUpload : Promise.resolve(),
+    );
+    const refreshes = [];
+    getCommonResourcesNames.mockImplementation(
+      () => new Promise((resolve) => refreshes.push(resolve)),
+    );
+    const addResourcesForApp = jest.fn();
+    const flushUntil = async (predicate) => {
+      for (let i = 0; i < 100 && !predicate(); i++) {
+        await Promise.resolve();
+      }
+      expect(predicate()).toBe(true);
+    };
+    const listings = (names) => ({ phrases: { kind: "ready", names } });
+    const both = listings([first.name, second.name]);
+    const stale = listings([second.name]);
+
+    const firstDrop = handleDrop(
+      MOCK_USER,
+      [first],
+      addResourcesForApp,
+      jest.fn(),
+      jest.fn(),
+      jest.fn(),
+    );
+    const secondDrop = handleDrop(
+      MOCK_USER,
+      [second],
+      addResourcesForApp,
+      jest.fn(),
+      jest.fn(),
+      jest.fn(),
+    );
+    await flushUntil(() => refreshes.length === 1);
+    finishFirstUpload();
+    await flushUntil(() => refreshes.length === 2);
+
+    refreshes[1](both);
+    await firstDrop;
+    refreshes[0](stale);
+    await secondDrop;
+
+    expect(addResourcesForApp).toHaveBeenLastCalledWith(both);
   });
 });

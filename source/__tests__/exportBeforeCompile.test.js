@@ -118,6 +118,15 @@ describe("collectResourceTokens", () => {
     expect(tokens.has("font")).toBe(false);
     expect(tokens.has("")).toBe(false);
   });
+  it("matches soundBackground WAVs to their same-named zip folders", () => {
+    const tokens = collectResourceTokens([
+      ["soundBackground", "", "Air raid siren.wav", "Silence.wav"],
+      ["soundBackground", "", "cafe.zip/noise.wav"],
+    ]);
+    expect(isResourceReferenced(tokens, "Air raid siren.zip")).toBe(true);
+    expect(isResourceReferenced(tokens, "Silence.zip")).toBe(true);
+    expect(isResourceReferenced(tokens, "cafe.zip")).toBe(true);
+  });
 });
 
 describe("isResourceReferenced", () => {
@@ -191,6 +200,33 @@ describe("exportStudyBeforeCompiling", () => {
       expect.anything(),
     );
     expect(Swal.close).toHaveBeenCalled();
+  });
+
+  it("bundles zip folders needed by soundBackground bare filenames", async () => {
+    getCommonResourcesNames.mockResolvedValue({
+      ...emptyRepo(),
+      folders: ready(["Air raid siren.zip", "Silence.zip", "Unused.zip"]),
+    });
+    getBase64FileDataFromGitLab.mockImplementation(async (repoId, path) =>
+      Buffer.from(`binary of ${path}`).toString("base64"),
+    );
+
+    const errors = await exportStudyBeforeCompiling(user, [
+      new File(
+        [
+          "_about,RSVP reading with siren\nsoundBackground,,Air raid siren.wav,Silence.wav\n",
+        ],
+        "myStudy.csv",
+      ),
+    ]);
+
+    expect(errors).toEqual([]);
+    const { zip } = await savedZip();
+    expect(Object.keys(zip.files).sort()).toEqual([
+      "Air raid siren.zip",
+      "Silence.zip",
+      "myStudy.csv",
+    ]);
   });
 
   it("bundles files selected alongside the spreadsheet verbatim", async () => {

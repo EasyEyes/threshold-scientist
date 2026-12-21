@@ -7,7 +7,7 @@ import { validateExperimentTable } from "../../threshold/preprocess/validateExpe
 import { isBlockPresentAndProper } from "../../threshold/preprocess/experimentFileChecks";
 import {
   resolveTildeValues,
-  syncResolvedFontRows,
+  syncResolvedRows,
 } from "../../threshold/preprocess/resolveTildeValues";
 import {
   dataframeFromPapaParsed,
@@ -78,8 +78,8 @@ export interface ValidationResult {
   errors: Alert[];
   table: ExperimentTable | null;
   /**
-   * The rows as the compiler's resource checks see them (pre-cleaned, font
-   * rows tilde-resolved — main.ts's `parsed.data` at that point); input to
+   * The rows as the compiler's resource checks see them (pre-cleaned,
+   * phrase-resolved — main.ts's `parsed.data` at that point); input to
    * resources.ts checkResources.
    */
   data: string[][] | null;
@@ -161,9 +161,9 @@ export function runValidation(
     );
     table = legacyResult.resolved;
     errors.push(...tildeErrors, ...legacyResult.errors);
-    // As main.ts does: the font rows of the row-major data follow the
-    // resolved table, so font discovery never sees a ~symbol.
-    data = syncResolvedFontRows(data, table);
+    // As main.ts does: keep the row-major data aligned with the resolved
+    // table, so no resource discovery sees a symbolic filename.
+    data = syncResolvedRows(data, table);
 
     // The source (unresolved) table lets type errors say which ~symbol a bad
     // value was resolved from, as the compiler's messages do.

@@ -45,6 +45,10 @@ import { markCompilePhase } from "../../threshold/preprocess/compileTiming";
  */
 const stepDialogs = () => !optimizationOn("singleProgressUi");
 
+// Only the newest catalog response may update the UI. Uploads can finish in
+// either order, but a slower, older response must not hide newer resources.
+let latestResourceRefreshId = 0;
+
 /**
  * The drop did not lead to a compile (no valid experiment file, or the
  * session must be re-authenticated). With step dialogs the scientist has just
@@ -366,6 +370,7 @@ export const handleDrop = async (
           (file) =>
             file.name.toLowerCase() === requestedLanguageFile.toLowerCase(),
         );
+  let uploadedResourcesBool = false;
   if (languagePhraseFiles.length > 0) {
     await runStep("Translating …", "resources-translating", async () => {
       const translatedFiles = await Promise.all(
@@ -374,6 +379,7 @@ export const handleDrop = async (
       userRepoFiles.phrases = translatedFiles;
       await createOrUpdateCommonResources(user, translatedFiles);
     });
+    uploadedResourcesBool = true;
   }
 
   // Numbers language phrases arrive with translations filled in. The
@@ -390,6 +396,7 @@ export const handleDrop = async (
       ...(userRepoFiles.phrases || []),
       ...originalPhraseFiles,
     ];
+    uploadedResourcesBool = true;
   }
 
   // handle valid resource files
@@ -417,8 +424,13 @@ export const handleDrop = async (
         ...targetSoundListList,
       ];
       await createOrUpdateCommonResources(user, allResources);
-      addResourcesForApp(await getCommonResourcesNames(user));
     });
+    uploadedResourcesBool = true;
+  }
+  if (uploadedResourcesBool) {
+    const refreshId = ++latestResourceRefreshId;
+    const listings = await getCommonResourcesNames(user);
+    if (refreshId === latestResourceRefreshId) addResourcesForApp(listings);
   }
   if (experimentFile) {
     openCompilingDialog();
