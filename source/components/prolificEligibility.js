@@ -47,6 +47,7 @@ const validProject = (id) =>
 
 export async function validateProlificCompile(input, token, signal) {
   const { service, projectId, completionGroup, abortedGroup } = input;
+  if (service === "none") return { eligible: false, alerts: [] };
   if (service !== "Prolific")
     return skipped(
       "The Compiler skipped Prolific settings because the study does not use Prolific recruitment.",
