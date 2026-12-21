@@ -402,6 +402,30 @@ test("G6/G8 replacing input while groups are pending preserves the new compiled 
   }
 });
 
+test("none reaches upload without Prolific requests despite a saved token", async ({
+  page,
+}) => {
+  await setup(page);
+  const calls: string[] = [];
+  await page.route("**/.netlify/functions/prolific**", (route) => {
+    calls.push(route.request().url());
+    return route.abort();
+  });
+  await compile(
+    page,
+    source.replace(
+      "_online1RecruitmentService,Prolific",
+      "_online1RecruitmentService,none",
+    ),
+  );
+  await expect(
+    page.getByRole("button", {
+      name: "Complete fixture upload and activation",
+    }),
+  ).toBeVisible();
+  expect(calls).toEqual([]);
+});
+
 test("U01 alias-only source blocks compilation despite a saved token and authored groups", async ({
   page,
 }) => {
