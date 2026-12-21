@@ -18,6 +18,19 @@ const study = {
 
 beforeEach(() => jest.resetAllMocks());
 
+test.each([null, "saved"])(
+  "none allows compilation without Prolific checks with token %j",
+  async (token) => {
+    const result = await validateProlificCompile(
+      { ...study, service: "none" },
+      token,
+    );
+    expect(result).toEqual({ eligible: false, alerts: [] });
+    expect(checkProlificGroupAccess).not.toHaveBeenCalled();
+    expect(resolveProlificParticipantGroups).not.toHaveBeenCalled();
+  },
+);
+
 test.each(["", "Pavlovia"])(
   "U01: compilation is blocked for recruitment service %j",
   async (service) => {
