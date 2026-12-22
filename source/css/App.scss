@@ -97,3 +97,79 @@
     margin-left: 0.5rem;
   }
 }
+
+// "Back to Compiler page" on the Run page: a small pill button in the dark
+// gray of the page's other gray buttons, with a white label. It sits after the
+// two account lines (StatusLines.js), so that the title and the accounts are
+// in the same place on the Compiler page and the Run page. It does what the
+// New button used to do.
+.back-to-compiler {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 1.75rem;
+  padding: 0 0.85rem 0 0.65rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--secondary);
+  font-size: 0.82rem;
+  font-weight: var(--button-font-weight);
+  line-height: 1;
+  white-space: nowrap;
+  color: #fff;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+
+  i {
+    font-size: 0.85rem;
+    line-height: 1;
+    color: inherit;
+  }
+
+  span {
+    color: inherit;
+  }
+
+  &:hover {
+    background: var(--secondary-deep);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--green);
+    outline-offset: 2px;
+  }
+}
+
+// Short windows: on the Run page the title and the footnote sit closer to
+// their neighbors, so the page fits without scrolling (see the note at the
+// end of StatusLines.scss).
+@media screen and (min-width: 761px) and (max-height: 820px) {
+  #root:has(.back-line) {
+    #header {
+      padding-top: 0.4rem;
+      padding-bottom: 0.25rem;
+    }
+
+    .copyright-info {
+      margin-top: 0.25rem;
+    }
+  }
+}
+
+@media screen and (min-width: 761px) and (max-height: 745px) {
+  #root:has(.back-line) {
+    #header {
+      padding-top: 0.2rem;
+      padding-bottom: 0.1rem;
+    }
+
+    .back-to-compiler {
+      height: 1.6rem;
+    }
+
+    .copyright-info {
+      margin-top: 0.45rem;
+    }
+  }
+}

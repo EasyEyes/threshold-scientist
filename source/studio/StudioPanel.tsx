@@ -130,6 +130,8 @@ export default function StudioPanel({
   // shown in the assistant's context strip and sent to the model as "this
   // cell". Dropped if the row has since gone.
   const [gridFocus, setGridFocus] = useState<GridFocus | null>(null);
+  // The element in the title row that holds the assistant's button.
+  const [assistantSlot, setAssistantSlot] = useState<HTMLElement | null>(null);
   // Rows to light up (in order — the grid staggers them) and a generation
   // counter so a second flash of the same rows restarts the animation.
   const [flash, setFlash] = useState<RowFlash | null>(null);
@@ -502,6 +504,8 @@ export default function StudioPanel({
               beta
             </span>
           </span>
+          {/* The assistant's button: AssistantPanel portals it in here. */}
+          <span className="studio-head-actions" ref={setAssistantSlot} />
         </div>
 
         <div className="toolbar">
@@ -832,6 +836,7 @@ export default function StudioPanel({
 
       <AssistantPanel
         signedIn={signedIn}
+        triggerSlot={assistantSlot}
         focus={focus}
         getContext={assistantContext}
         applyTable={applyAssistantTable}

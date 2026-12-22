@@ -545,12 +545,20 @@ site's Functions-scoped variables lean.
 
 ## 10. UI (`assistant/AssistantPanel.tsx`, `assistant.css`)
 
-- **Trigger.** A 44 px icon-only squircle (`border-radius: 40%`) at the
-  bottom right of the Studio with the EasyEyes mark (`EasyEyesLogo.tsx`), a
-  thin slowly turning green→teal→blue conic ring (`@property --asst-ring`)
-  as the AI cue and a small sparkle badge. The ring speeds up while a turn
-  runs. A teaching callout (`NUDGE_ENABLED`) is built but off.
-- **Pane.** A full-height side pane along the right edge, width draggable.
+- **Trigger.** An "Assistant" button with a spark at the right end of the
+  Studio's title row. `AssistantPanel` owns it and portals it into the slot
+  `StudioPanel` passes as `triggerSlot` (`.studio-head-actions`), so the
+  open state and the busy state stay in one component. It is a toggle:
+  tinted while the pane is open, and it closes the pane too (as do the × in
+  the pane's header and Escape). While a turn runs the spark is a small
+  spinner. Nothing floats over the grid. The title row is pinned
+  (`position: sticky`, `--studio-head-h` in `styles.css`), so the button is
+  in reach wherever the page is scrolled. A teaching callout under the
+  button (`NUDGE_ENABLED`) is built but off.
+- **Pane.** A side pane along the right edge, width draggable. It starts
+  under the title row rather than at the top of the window, so the site's
+  menu and the button stay clear: its top edge (`--asst-top`) follows that
+  row's bottom edge as the page scrolls.
   Header with title; a focus strip showing the last grid click (row, or
   `Column D · fontName` with its value); the conversation; three example
   prompts for a new scientist, ordered short → detailed; the composer.

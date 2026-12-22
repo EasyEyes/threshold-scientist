@@ -262,10 +262,10 @@ Working name — Denis to pick the final one. It is a plain string in the
 pane header (`AssistantPanel.tsx`), the button's title/aria-label, and the
 first line of `prompt.ts` `INSTRUCTIONS`, so renaming is a three-place edit.
 
-A small icon-only squircle with the EasyEyes mark
-(`assistant/EasyEyesLogo.tsx`) and a thin turning gradient ring at the
-bottom right of the Studio opens a full-height chat pane along the right
-edge. A teaching callout above the button (speech bubble
+An "Assistant" button at the right end of the Studio's title row (which
+stays pinned as the page scrolls) opens a chat pane along the right edge,
+from under that row to the bottom of the window; the same button closes it.
+A teaching callout under the button (speech bubble
 "New — describe your study in plain English…" plus two bounces of the
 button) is built but switched off: `NUDGE_ENABLED` in `AssistantPanel.tsx`;
 the plan is to trigger it from state (first visit, table errors) rather than

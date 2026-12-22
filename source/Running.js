@@ -727,6 +727,15 @@ export default class Running extends Component {
       pavloviaIsReady,
       needsPavloviaCredit,
     });
+    // "Study ready to run." only repeats what the stages above already say
+    // ("Study ready to run online."), so the green banner is left out then.
+    // It still shows for everything else: waiting for Pavlovia, not running,
+    // missing credits, an empty repository.
+    const studyReadyToRun =
+      !repositoryIsEmpty &&
+      !needsPavloviaCredit &&
+      isRunning &&
+      pavloviaIsReady;
     const pavloviaDashboardUrl = `https://pavlovia.org/${user.username}/${
       this.state.useLowercaseProjectName
         ? projectName?.toLowerCase()
@@ -769,6 +778,7 @@ export default class Running extends Component {
         }}
       >
         {displayText}
+        <i className="bi bi-box-arrow-up-right" aria-hidden="true"></i>
       </button>
     );
 
@@ -790,112 +800,84 @@ export default class Running extends Component {
 
     return (
       <>
-        <div className="green-status-banner">
-          {repositoryIsEmpty ? (
-            "Compilation did not produce any experiment files. Select New to compile the experiment again."
-          ) : needsPavloviaCredit ? (
-            <>
-              <div>
-                Study compiled successfully, but needs Pavlovia
-                participant-testing credits to run. To run it, choose one of
-                three options:
-              </div>
-              <ol>
-                <li>
-                  <strong>Use an institutional license.</strong> Sign in to the{" "}
-                  {externalLink(PAVLOVIA_STORE_URL, "Pavlovia Store")} with an
-                  email address from an institution that has a Pavlovia site
-                  license, such as easyeyes.app or nyu.edu. Your institution’s
-                  license will appear in the store. To request an easyeyes.app
-                  email account, contact{" "}
-                  {externalLink(
-                    "mailto:denis.pelli@nyu.edu",
-                    "denis.pelli@nyu.edu",
-                  )}
-                  .
-                </li>
-                <li>
-                  <strong>Buy and assign credits.</strong> Buy credits in the{" "}
-                  {externalLink(PAVLOVIA_STORE_URL, "Pavlovia Store")}, then
-                  assign them to this study. EasyEyes normally creates a new
-                  Pavlovia study each time you compile. To keep using the same
-                  study and its assigned credits, set{" "}
-                  <strong>_pavloviaNewStudyBool</strong> to FALSE in your study
-                  spreadsheet.
-                </li>
-                <li>
-                  <strong>Test in Pilot mode.</strong> Open your{" "}
-                  {externalLink(pavloviaDashboardUrl, "study dashboard")} in
-                  Pavlovia and click Pilot. Pilot mode is free, and lets you
-                  test your study without any participant-testing credit.
-                </li>
-              </ol>
-            </>
-          ) : isRunning ? (
-            pavloviaIsReady ? (
-              "Study ready to run."
+        {!studyReadyToRun && (
+          <div className="green-status-banner">
+            {repositoryIsEmpty ? (
+              "Compilation did not produce any experiment files. Go back to the Compiler page to compile the experiment again."
+            ) : needsPavloviaCredit ? (
+              <>
+                <div>
+                  Study compiled successfully, but needs Pavlovia
+                  participant-testing credits to run. To run it, choose one of
+                  three options:
+                </div>
+                <ol>
+                  <li>
+                    <strong>Use an institutional license.</strong> Sign in to
+                    the {externalLink(PAVLOVIA_STORE_URL, "Pavlovia Store")}{" "}
+                    with an email address from an institution that has a
+                    Pavlovia site license, such as easyeyes.app or nyu.edu. Your
+                    institution’s license will appear in the store. To request
+                    an easyeyes.app email account, contact{" "}
+                    {externalLink(
+                      "mailto:denis.pelli@nyu.edu",
+                      "denis.pelli@nyu.edu",
+                    )}
+                    .
+                  </li>
+                  <li>
+                    <strong>Buy and assign credits.</strong> Buy credits in the{" "}
+                    {externalLink(PAVLOVIA_STORE_URL, "Pavlovia Store")}, then
+                    assign them to this study. EasyEyes normally creates a new
+                    Pavlovia study each time you compile. To keep using the same
+                    study and its assigned credits, set{" "}
+                    <strong>_pavloviaNewStudyBool</strong> to FALSE in your
+                    study spreadsheet.
+                  </li>
+                  <li>
+                    <strong>Test in Pilot mode.</strong> Open your{" "}
+                    {externalLink(pavloviaDashboardUrl, "study dashboard")} in
+                    Pavlovia and click Pilot. Pilot mode is free, and lets you
+                    test your study without any participant-testing credit.
+                  </li>
+                </ol>
+              </>
+            ) : isRunning ? (
+              pavloviaIsReady ? (
+                "Study ready to run."
+              ) : (
+                "Local. Study compiled and uploaded. Waiting for Pavlovia's approval to run ... Unless your university has a Pavlovia license, to run your new study, you need to assign tokens to it in Pavlovia."
+              )
+            ) : viewingPreviousExperiment ? (
+              "Study not running. Please go to Pavlovia to set it to RUNNING mode."
             ) : (
-              "Local. Study compiled and uploaded. Waiting for Pavlovia's approval to run ... Unless your university has a Pavlovia license, to run your new study, you need to assign tokens to it in Pavlovia."
-            )
-          ) : viewingPreviousExperiment ? (
-            "Study not running. Please go to Pavlovia to set it to RUNNING mode."
-          ) : (
-            `Local. Upload successful! ${
-              offerPilotingOption
-                ? "You can go to Pavlovia and set it to PILOTING or RUNNING mode."
-                : "Setting mode to RUNNING ..."
-            }`
-          )}
-        </div>
-        <div style={{ marginTop: "8px", marginBottom: "10px" }}>
-          <span
-            style={{
-              display: "flex",
-              justifyContent: "flex-start",
-              gap: "0.3rem",
-            }}
-          >
-            <Dropdown
-              selected={this.props.activeExperiment}
-              setSelectedProject={
-                this.props.functions.handleSetActivateExperiment
-              }
-              projectList={this.props.user.projectList}
-              newExperimentProjectName={this.props.projectName}
-              style={{
-                fontSize: "1rem",
-                color: "#fff",
-                backgroundColor: "#999",
-                height: "33px",
-                padding: "7px 1rem",
-              }}
-              user={this.props.user}
-              pavloviaIsReady={this.state.pavloviaIsReady}
-            />
-          </span>
+              `Local. Upload successful! ${
+                offerPilotingOption
+                  ? "You can go to Pavlovia and set it to PILOTING or RUNNING mode."
+                  : "Setting mode to RUNNING ..."
+              }`
+            )}
+          </div>
+        )}
+        {/* Which compiled study is shown, and the way to another: a field
+            to choose from, with the study's name and date. */}
+        <div className="study-picker">
+          <Dropdown
+            selected={this.props.activeExperiment}
+            setSelectedProject={
+              this.props.functions.handleSetActivateExperiment
+            }
+            projectList={this.props.user.projectList}
+            newExperimentProjectName={this.props.projectName}
+            variant="field"
+            user={this.props.user}
+            pavloviaIsReady={this.state.pavloviaIsReady}
+          />
         </div>
         <div className="link-set">
           <div className="link-set-buttons">
-            {showExperimentActions && (
-              <button
-                id="new-button"
-                className="button-large-font button-grey resource-button"
-                style={{
-                  fontSize: "1rem",
-                  color: "#fff",
-                  fontWeight: "unset",
-                }}
-                onClick={() => {
-                  this.props.functions.handleSetActivateExperiment("REFRESH");
-                  document.getElementById("new-button").style.visibility =
-                    "hidden";
-                }}
-              >
-                {" "}
-                New{" "}
-              </button>
-            )}
-
+            {/* There is no New button here: "Back to Compiler page", under
+                the account lines (StatusLines.js), does what it did. */}
             {studyActions.showRun && (
               <>
                 <button
@@ -905,6 +887,7 @@ export default class Running extends Component {
                   }}
                   {...creditDisabledButton}
                 >
+                  <i className="bi bi-play-fill" aria-hidden="true"></i>
                   Run
                 </button>
               </>
@@ -925,6 +908,7 @@ export default class Running extends Component {
                   );
                 }}
               >
+                <i className="bi bi-file-earmark-zip" aria-hidden="true"></i>
                 Download source
               </button>
             )}
@@ -940,6 +924,7 @@ export default class Running extends Component {
                   e.target.classList.remove("button-wait");
                 }}
               >
+                <i className="bi bi-arrow-clockwise" aria-hidden="true"></i>
                 Refresh experiment status
               </button>
             )}
@@ -968,6 +953,7 @@ export default class Running extends Component {
                     e.target.classList.remove("button-wait");
                   }}
                 >
+                  <i className="bi bi-arrow-clockwise" aria-hidden="true"></i>
                   Refresh experiment status
                 </button>
               </>
@@ -1039,10 +1025,7 @@ export default class Running extends Component {
                             <>
                               <i
                                 className="bi bi-arrow-repeat icon-spin"
-                                style={{
-                                  marginRight: "0.5rem",
-                                  color: "inherit",
-                                }}
+                                style={{ color: "inherit" }}
                               ></i>
                               Preparing Prolific study…
                             </>
@@ -1054,16 +1037,19 @@ export default class Running extends Component {
                               Open Prolific study
                               <i
                                 className="bi bi-box-arrow-up-right"
-                                style={{
-                                  marginLeft: "0.5rem",
-                                  color: "inherit",
-                                }}
+                                style={{ color: "inherit" }}
                               ></i>
                             </>
                           )}
                           {prolificStudyState === "idle" &&
                             !prolificAccess.studyId && (
-                              <>Create Prolific study to run online</>
+                              <>
+                                <i
+                                  className="bi bi-people-fill"
+                                  aria-hidden="true"
+                                ></i>
+                                Create Prolific study to run online
+                              </>
                             )}
                         </button>
                       ) : (
@@ -1086,6 +1072,10 @@ export default class Running extends Component {
                         }}
                       >
                         Go to Prolific
+                        <i
+                          className="bi bi-box-arrow-up-right"
+                          aria-hidden="true"
+                        ></i>
                       </button>
                       <Question
                         title={"Why go to Prolific?"}
@@ -1139,6 +1129,7 @@ export default class Running extends Component {
                     );
                   }}
                 >
+                  <i className="bi bi-download" aria-hidden="true"></i>
                   Download results
                 </button>
 
@@ -1173,14 +1164,21 @@ export default class Running extends Component {
                     // }
                   }}
                 >
+                  <i className="bi bi-bar-chart-line" aria-hidden="true"></i>
                   Analyze
                 </button>
 
+                {/* The number of result files, then when it was counted, on
+                    two lines. */}
                 <span className="csv-ready">
-                  {`${dataFolderLength}`} CSV file(s){" "}
-                  {latestDateForDataCollection !== false
-                    ? "as of " + latestDateForDataCollection
-                    : ""}
+                  <span className="csv-count">
+                    {`${dataFolderLength}`} CSV file(s)
+                  </span>
+                  {latestDateForDataCollection !== false && (
+                    <span className="csv-asof">
+                      as of {latestDateForDataCollection}
+                    </span>
+                  )}
                 </span>
               </div>
 
@@ -1212,6 +1210,7 @@ export default class Running extends Component {
                     functions.handleSetExperimentStatus(result);
                   }}
                 >
+                  <i className="bi bi-arrow-clockwise" aria-hidden="true"></i>
                   Refresh
                 </button>
 

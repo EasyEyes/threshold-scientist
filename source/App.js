@@ -1463,7 +1463,14 @@ export default class App extends Component {
         <div hidden={managingMedia || usingStudio}>
           <div id="header">
             <div id="header-title">
-              <h1>EasyEyes Compiler</h1>
+              {/* The screen that shows one study (just compiled, or opened
+                  from the list) is its own page with its own name, so a
+                  scientist can refer to it. */}
+              {viewingPreviousExperiment || currentStep === "running" ? (
+                <h1>EasyEyes Run</h1>
+              ) : (
+                <h1>EasyEyes Compiler</h1>
+              )}
             </div>
           </div>
 

@@ -857,6 +857,48 @@ describe("Running Prolific study creation", () => {
   });
 });
 
+describe("Running status banner", () => {
+  const runningStudy = (pavloviaIsReady) => {
+    const running = new Running({
+      user: {
+        username: "scientist",
+        currentExperiment: {},
+        projectList: Promise.resolve([]),
+      },
+      activeExperiment: { id: 42, name: "compiled-study" },
+      projectName: "compiled-study",
+      prolificToken: "token",
+      experimentStatus: "RUNNING",
+      viewingPreviousExperiment: true,
+      previousExperimentViewed: {
+        previousExperimentStatus: "RUNNING",
+        previousRecruitmentInformation: { recruitmentServiceName: null },
+        previousProlificConfig: null,
+      },
+      functions: { handleSetActivateExperiment: jest.fn() },
+      compileWarnings: [],
+    });
+    running.state.pavloviaIsReady = pavloviaIsReady;
+    return render(running.render());
+  };
+
+  it("leaves the banner out when it would only say the study is ready", () => {
+    const { container } = runningStudy(true);
+
+    expect(container.querySelector(".green-status-banner")).toBeNull();
+    expect(screen.queryByText("Study ready to run.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run" })).toBeInTheDocument();
+  });
+
+  it("keeps the banner while the study waits for Pavlovia", () => {
+    const { container } = runningStudy(false);
+
+    expect(container.querySelector(".green-status-banner")).toHaveTextContent(
+      "Waiting for Pavlovia's approval to run",
+    );
+  });
+});
+
 describe("Running warning dismissal", () => {
   const baseProps = {
     user: {

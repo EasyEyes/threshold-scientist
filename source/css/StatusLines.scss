@@ -116,6 +116,128 @@
     }
   }
 
+  // The Run page: after the two account lines comes the way back to the
+  // Compiler page, a small pill (styled in App.scss).
+  // The Run page's first row: "Back to Compiler page" at the left and the
+  // accounts summary at the right.
+  .back-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem 1rem;
+    padding: 0.2rem 0 0.45rem;
+
+    @media screen and (max-width: 560px) {
+      padding-left: 0.8rem;
+      padding-right: 0.8rem;
+    }
+  }
+
+  // The accounts summary: which Pavlovia and Prolific accounts are in use,
+  // in one small outlined pill. A click opens and closes the two full
+  // account lines under the row.
+  .accounts-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: 100%;
+    min-width: 0;
+    height: 1.75rem;
+    padding: 0 0.75rem 0 0.65rem;
+    border: 1px solid var(--rule);
+    border-radius: 999px;
+    background: var(--paper);
+    font-size: 0.82rem;
+    line-height: 1;
+    white-space: nowrap;
+    color: var(--ink);
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+
+    i {
+      flex: none;
+      font-size: 0.9rem;
+      line-height: 1;
+      color: var(--ink-3);
+    }
+
+    .accounts-toggle-chevron {
+      margin-left: 0.1rem;
+      font-size: 0.62rem;
+    }
+
+    // One part per account: its name, then the account.
+    .accounts-toggle-part {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      min-width: 0;
+    }
+
+    .accounts-toggle-label,
+    .accounts-toggle-dot {
+      flex: none;
+      color: var(--ink-3);
+    }
+
+    .accounts-toggle-value {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    &:hover {
+      background: var(--paper-2);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--green);
+      outline-offset: 2px;
+    }
+
+    // On a phone the two accounts do not fit on one line: each takes a line
+    // of its own inside the summary, which has the full width.
+    @media screen and (max-width: 560px) {
+      flex-wrap: wrap;
+      gap: 0.15rem 0.5rem;
+      width: 100%;
+      height: auto;
+      padding: 0.35rem 0.8rem;
+      border-radius: 14px;
+
+      .bi-person-circle,
+      .accounts-toggle-dot {
+        display: none;
+      }
+
+      .accounts-toggle-part {
+        flex: 1 1 100%;
+      }
+
+      .accounts-toggle-part:last-of-type {
+        flex: 1 1 0;
+      }
+
+      .accounts-toggle-chevron {
+        margin-left: auto;
+      }
+    }
+  }
+
+  // Folded away until the summary is clicked. Open, they are the same two
+  // plain lines as on the Compiler page, with no ground behind them.
+  &.accounts-collapsible:not(.accounts-open) > .status-line {
+    display: none;
+  }
+
+  // The study's facts follow in a list of their own (.study-facts below).
+  &:has(+ .study-facts) {
+    margin-bottom: 0 !important;
+  }
+
   .status-line-activated {
     * {
       color: var(--ink);
@@ -173,4 +295,703 @@
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
+}
+
+// The study's own facts, under the accounts and above the gray box: Device
+// compatibility, URL, Sound profiles. Each has a small gray label over its
+// value, and each has a row of its own, so every value starts at the left
+// edge and has the full width.
+.study-facts {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 2rem;
+  margin: 0.4rem 0 0.6rem !important;
+  padding: 0;
+  font-size: 1rem;
+  line-height: normal;
+
+  .study-fact {
+    flex: 0 0 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.05rem;
+    min-width: 0;
+    color: var(--ink);
+  }
+
+  // Sound profiles has a row of its own under the URL, so its long statement
+  // ("N (M unique) for microphones, N (M unique) for loudspeakers") is on one
+  // line. Where it still has to wrap (a phone), balancing the two lines puts
+  // the break at the comma, one line per device.
+  .sound-profiles-status .fact-content {
+    text-wrap: balance;
+  }
+
+  // Each label is green with a small icon before it: a computer, a link, a
+  // sound wave. Only Device compatibility can be clicked; its chevron and
+  // its underline under the pointer say so.
+  .fact-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.82rem;
+    font-weight: 500;
+    line-height: 1.35;
+    color: var(--accent-ink);
+
+    i {
+      font-size: 0.98rem;
+      line-height: 1;
+      color: inherit;
+    }
+  }
+
+  .fact-content {
+    max-width: 100%;
+    line-height: 1.5;
+    color: var(--ink);
+  }
+
+  // Device compatibility opens the full statement. What says so is its
+  // label: green, with a small computer before it and a chevron after. The
+  // statement itself is plain text. The label and the statement are one
+  // button, so a click anywhere on either opens it.
+  .compat-open {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.05rem;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    font: inherit;
+    text-align: left;
+    color: inherit;
+    cursor: pointer;
+
+    .fact-title {
+      .compat-chevron {
+        margin-left: -0.12rem;
+        font-size: 0.62rem;
+        transition: transform 0.15s ease;
+      }
+    }
+
+    .experiment-needs {
+      display: block;
+      line-height: 1.55;
+    }
+
+    &:hover {
+      .fact-title-text {
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 3px;
+      }
+
+      .compat-chevron {
+        transform: translateX(2px);
+      }
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--green);
+      outline-offset: 3px;
+    }
+  }
+
+  // The URL: all of it, never cut short, set in mono, with a green dotted
+  // underline that turns solid under the pointer, and a small copy button
+  // after it. It breaks onto a second line only if there is no room.
+  .study-url {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    max-width: 100%;
+    min-width: 0;
+
+    a {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      font-family: var(--mono);
+      font-size: 0.92rem;
+      line-height: 1.55;
+      color: var(--ink);
+      text-decoration: underline dotted;
+      text-decoration-color: var(--green);
+      text-decoration-thickness: 1.5px;
+      text-underline-offset: 4px;
+
+      &:hover {
+        text-decoration-style: solid;
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--green);
+        outline-offset: 3px;
+        border-radius: 4px;
+      }
+    }
+  }
+
+  .study-url-copy {
+    flex: none;
+    align-self: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.6rem;
+    height: 1.6rem;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+
+    i {
+      font-size: 0.92rem;
+      line-height: 1;
+      color: var(--ink-3);
+    }
+
+    &:hover {
+      background: var(--fill);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--green);
+      outline-offset: 1px;
+    }
+
+    &.study-url-copied i {
+      color: var(--accent-ink);
+    }
+  }
+
+  @media screen and (max-width: 560px) {
+    gap: 0.7rem;
+    padding: 0 0.8rem;
+  }
+}
+
+// The study's stages (components/StudyStages.js): where a study stands once a
+// file has been chosen, in a gray box under the status lines.
+//
+// The box holds one thing, a three-column table: Spreadsheet, Pavlovia
+// repository, Prolific online recruiter. A thin vertical line stands between two
+// columns. Each column opens with its heading row: a node, the stage's name,
+// and the track that runs on to the next node and ends in an open arrowhead.
+// The node is a check when the stage is done, a dot with a slow halo while it
+// is running, a number while it is still to come; the track is green once the
+// next stage is reached and dotted until then. Under the heading, on one line
+// where it fits: the stage's main value and its status label; then, for the
+// spreadsheet, its fixed values in a row.
+//
+// Two kinds of small label, the same family (small, monospaced, tinted):
+//   a status, which can change: a pill with a dot (RUNNING MODE). Gray when
+//     not live yet, green when live or finished, amber when it waits for
+//     the scientist;
+//   a fixed value of the study: a white highlight with no dot, beside its
+//     name (_language, Estimated time).
+.study-stages {
+  --stage-gutter: 2.25rem;
+  --stage-node: 1.5rem;
+  // Amber, for a stage that is waiting for the scientist (a Prolific study
+  // that is paused or has submissions to review). The only color here that
+  // is not gray or the EasyEyes green.
+  --stage-amber-ink: #b45309;
+  --stage-amber-bg: #fbeedb;
+
+  margin: 0 0 0.5rem;
+  padding: 0.7rem 1.25rem 0.75rem;
+  border-radius: 14px;
+  background: var(--paper-2);
+  line-height: normal;
+
+  * {
+    color: var(--ink);
+  }
+
+  p,
+  dl,
+  dt,
+  dd {
+    margin: 0;
+    padding: 0;
+    font-weight: inherit;
+  }
+
+  // Small capital labels, as elsewhere on the site.
+  .stage-kicker {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    font-weight: 500;
+    letter-spacing: 0.09em;
+    line-height: 1.2;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: var(--ink-3);
+  }
+
+  // ---- three equal parts ----
+  .stages-track {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: var(--stage-gutter);
+  }
+
+  // A column: its heading row, then its main value with the status label
+  // beside it (the label drops under it when the column is too narrow), then
+  // its fixed values.
+  .stage {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    align-content: flex-start;
+    gap: 0.3rem 0.7rem;
+    min-width: 0;
+
+    // The line between this part and the next, in the middle of the gap,
+    // from under the heading row to the foot of the parts.
+    &:not(:last-child)::after {
+      content: "";
+      position: absolute;
+      top: calc(var(--stage-node) + 0.55rem);
+      bottom: 0.1rem;
+      right: calc(var(--stage-gutter) / -2);
+      width: 1px;
+      background: var(--rule);
+    }
+  }
+
+  // ---- the heading row: node, name, track ----
+  .stage-head {
+    flex: 0 0 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    height: var(--stage-node);
+    margin-bottom: 0.15rem;
+  }
+
+  .stage-node {
+    position: relative;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: var(--stage-node);
+    height: var(--stage-node);
+    border-radius: 50%;
+    background: var(--paper);
+    box-shadow: inset 0 0 0 1.5px var(--ink-4);
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: var(--ink-3);
+
+    i {
+      font-size: 0.95rem;
+      line-height: 1;
+      color: #fff;
+    }
+  }
+
+  // The track to the next node: it fills the rest of the row and crosses
+  // the gap, stopping just short of the node. Dotted until the next stage is
+  // reached. It ends in an arrowhead drawn as two lines, open, not filled.
+  .stage-line {
+    --track: var(--ink-4);
+    position: relative;
+    flex: 1 1 auto;
+    height: 2px;
+    margin-right: calc(var(--stage-gutter) * -1 + 0.6rem);
+    border-radius: 2px;
+    background: repeating-linear-gradient(
+      90deg,
+      var(--track) 0 5px,
+      transparent 5px 11px
+    );
+
+    &::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      right: 1px;
+      width: 0.5rem;
+      height: 0.5rem;
+      border-top: 2px solid var(--track);
+      border-right: 2px solid var(--track);
+      border-top-right-radius: 1px;
+      transform: translateY(-50%) rotate(45deg);
+    }
+  }
+
+  .stage-next-reached .stage-line {
+    --track: var(--green);
+    background: var(--green);
+  }
+
+  .stage:last-child .stage-line {
+    display: none;
+  }
+
+  // Done: a check on green.
+  .stage-done .stage-node {
+    background: var(--green);
+    box-shadow: none;
+  }
+
+  .stage-done .stage-kicker,
+  .stage-on .stage-kicker,
+  .stage-live .stage-kicker,
+  .stage-hold .stage-kicker {
+    color: var(--ink-2);
+  }
+
+  // Waiting for the scientist: an amber ring with a dot, and no halo.
+  .stage-hold .stage-node {
+    box-shadow: inset 0 0 0 2px var(--stage-amber-ink);
+
+    &::after {
+      content: "";
+      width: 0.55rem;
+      height: 0.55rem;
+      border-radius: 50%;
+      background: var(--stage-amber-ink);
+    }
+  }
+
+  // Reached: a green ring with a dot. While it is running, a halo spreads
+  // from it, slowly.
+  .stage-on .stage-node,
+  .stage-live .stage-node {
+    box-shadow: inset 0 0 0 2px var(--green);
+
+    &::after {
+      content: "";
+      width: 0.55rem;
+      height: 0.55rem;
+      border-radius: 50%;
+      background: var(--green);
+    }
+  }
+
+  .stage-live .stage-node::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--green);
+    opacity: 0;
+    animation: stage-halo 2.6s ease-out infinite;
+  }
+
+  // ---- what a stage says ----
+  .stage-main {
+    min-width: 0;
+    font-size: 1.12rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+
+    * {
+      font-size: inherit;
+      font-weight: inherit;
+    }
+
+    // A long sentence (for example Pavlovia's advice when a study is
+    // inactive) is set as text, not as a heading.
+    &.stage-main-long {
+      font-size: 1rem;
+      font-weight: 500;
+      letter-spacing: 0;
+      line-height: 1.4;
+    }
+  }
+
+  .stage-todo .stage-main {
+    font-weight: 500;
+    color: var(--ink-4);
+  }
+
+  // The row of small labels under the main value.
+  .stage-tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.35rem;
+  }
+
+  .stage-chip {
+    font-family: var(--mono);
+    font-size: 0.74rem;
+    font-weight: 500;
+    line-height: 1.35;
+  }
+
+  // A status, which can change: a pill with a dot. Green while running,
+  // gray otherwise.
+  .stage-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.42rem;
+    padding: 0.2rem 0.65rem 0.2rem 0.55rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--ink) 7%, transparent);
+    letter-spacing: 0.06em;
+    color: var(--ink-2);
+
+    &::before {
+      content: "";
+      flex: none;
+      width: 0.42rem;
+      height: 0.42rem;
+      border-radius: 50%;
+      background: var(--ink-3);
+    }
+
+    &.stage-chip-green {
+      background: var(--green-tint);
+      color: var(--accent-ink);
+
+      &::before {
+        background: var(--green);
+      }
+    }
+
+    &.stage-chip-amber {
+      background: var(--stage-amber-bg);
+      color: var(--stage-amber-ink);
+
+      &::before {
+        background: var(--stage-amber-ink);
+      }
+    }
+  }
+
+  // The fixed values of the study: each name in plain gray with its value
+  // beside it on a white highlight. The highlight is the same small label as
+  // the status pill but squarer and with no dot: it marks a value, it is not
+  // a control, and it does not change. _language (and _phrasesColumnName)
+  // follow the file name on its line. Estimated time comes under them: its
+  // label on a line of its own, then its two estimates, one per line.
+  .stage-facts {
+    display: contents;
+  }
+
+  .stage-fact {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    min-width: 0;
+
+    dt {
+      font-size: 0.82rem;
+      line-height: 1.35;
+      white-space: nowrap;
+      color: var(--ink-3);
+    }
+
+    dd {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.25rem 0.7rem;
+      min-width: 0;
+    }
+  }
+
+  // The estimates are a small table that starts at the left edge, under the
+  // label: names in one column, equals signs in the next, results in the
+  // third, so the signs and the results line up whatever the names' lengths.
+  .stage-fact-time {
+    flex: 0 0 100%;
+    display: block;
+    margin-top: 0.15rem;
+
+    dt {
+      margin-bottom: 0.2rem;
+    }
+
+    dd {
+      display: grid;
+      grid-template-columns: max-content max-content minmax(0, 1fr);
+      justify-items: start;
+      align-items: baseline;
+      gap: 0.3rem 0.35rem;
+    }
+  }
+
+  // Estimated time: each estimate is its name, an equals sign, and then the
+  // number of minutes on the highlight. Only the result is highlighted. The
+  // three pieces take their places in the table above.
+  .stage-eq {
+    display: contents;
+    font-size: 0.8rem;
+    line-height: 1.35;
+  }
+
+  .stage-eq-name {
+    color: var(--ink-2);
+  }
+
+  .stage-eq-sign {
+    color: var(--ink-3);
+  }
+
+  .stage-hl {
+    max-width: 100%;
+    padding: 0.14rem 0.42rem 0.16rem;
+    border-radius: 6px;
+    // White on the gray panel, with a hairline so its edge is clear.
+    background: var(--paper);
+    box-shadow: inset 0 0 0 1px var(--rule);
+    font-family: var(--mono);
+    font-size: 0.76rem;
+    font-weight: 500;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    color: var(--ink);
+    cursor: default;
+  }
+
+  // Narrow window: the three parts run down the page, a line between them.
+  @media screen and (max-width: 760px) {
+    padding: 0.85rem 1rem;
+
+    .stages-track {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .stage {
+      padding: 0 0 0.8rem;
+
+      & + .stage {
+        padding-top: 0.8rem;
+        border-top: 1px solid var(--rule);
+      }
+
+      &:last-child {
+        padding-bottom: 0;
+      }
+
+      &::after {
+        display: none;
+      }
+    }
+
+    .stage-line {
+      display: none;
+    }
+  }
+}
+
+@keyframes stage-halo {
+  0% {
+    transform: scale(1);
+    opacity: 0.45;
+  }
+  70%,
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .study-stages .stage-live .stage-node::before {
+    animation: none;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+// Short windows. The Run page should not need scrolling on a small screen,
+// so when the window is short the air is taken out in two steps: spacing
+// and the heights of controls shrink; no text is cut and nothing moves.
+// (The matching rules for the title, the banner, the picker and the button
+// rows are in App.scss and Running.scss.) Only for wide windows: a phone
+// scrolls anyway. The two heights are where the page stops fitting in its
+// tallest usual state (accounts folded, a two-line banner showing): 820px
+// untightened and 745px after the first step. Opening the account lines
+// adds about 70px.
+@media screen and (min-width: 761px) and (max-height: 820px) {
+  .status-lines:has(.back-line) {
+    .status-line {
+      min-height: 0;
+      padding: 0.1rem 0;
+    }
+
+    .back-line {
+      padding: 0.2rem 0 0.3rem;
+    }
+  }
+
+  .study-facts {
+    gap: 0.35rem 2rem;
+    margin: 0.25rem 0 0.55rem !important;
+
+    .compat-open .experiment-needs,
+    .study-url a {
+      line-height: 1.4;
+    }
+  }
+
+  .study-stages {
+    margin-bottom: 0.4rem;
+    padding: 0.5rem 1.25rem 0.55rem;
+  }
+}
+
+@media screen and (min-width: 761px) and (max-height: 745px) {
+  .status-lines:has(.back-line) {
+    .status-line {
+      padding: 0;
+
+      .line-content .button-small {
+        height: 1.6rem;
+      }
+    }
+
+    .back-line {
+      padding: 0.15rem 0 0.2rem;
+    }
+
+    .accounts-toggle {
+      height: 1.6rem;
+    }
+  }
+
+  .study-facts {
+    gap: 0.1rem 2rem;
+    margin: 0.1rem 0 0.3rem !important;
+
+    .compat-open .experiment-needs,
+    .study-url a,
+    .sound-profiles-status .fact-content {
+      line-height: 1.3;
+    }
+  }
+
+  .study-stages {
+    --stage-node: 1.35rem;
+
+    margin-bottom: 0.3rem;
+    padding: 0.25rem 1.25rem 0.3rem;
+
+    .stage {
+      row-gap: 0.15rem;
+    }
+
+    .stage-head {
+      margin-bottom: 0;
+    }
+  }
 }

@@ -22,6 +22,10 @@ export type DropdownProps = {
   setSelectedProject: (project: Project) => void;
   style?: React.CSSProperties;
   user?: User;
+  // "field": on the Run page the picker is a field you choose from (the
+  // study's name and date, an arrow at its end), not a gray button. A click
+  // opens the same list.
+  variant?: "field";
 };
 
 const isExperiment = (project: Project): boolean =>
@@ -629,6 +633,7 @@ export const Dropdown = ({
   setSelectedProject,
   style,
   user,
+  variant,
 }: DropdownProps) => {
   const [resolvedList, setResolvedList] = useState<Project[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -728,7 +733,10 @@ export const Dropdown = ({
     );
   }, [resolvedList, fetchFreshList, selected, setSelectedProject, user]);
 
-  const wrapperClass = selected
+  const isField = variant === "field";
+  const wrapperClass = isField
+    ? "history-dropdown-wrapper history-dropdown-wrapper-field"
+    : selected
     ? "history-dropdown-wrapper history-dropdown-wrapper-fit-content"
     : "history-dropdown-wrapper history-dropdown-wrapper-fixed";
 
@@ -738,11 +746,14 @@ export const Dropdown = ({
       style={isLoading ? { pointerEvents: "none", userSelect: "none" } : {}}
     >
       <button
-        className="history-dropdown"
+        className={`history-dropdown${
+          isField ? " history-dropdown-field" : ""
+        }`}
         onClick={isLoading ? undefined : handleClick}
         disabled={isLoading}
+        aria-haspopup={isField ? "dialog" : undefined}
         style={{
-          ...style,
+          ...(isField ? {} : style),
           ...(isLoading ? { pointerEvents: "none", cursor: "default" } : {}),
         }}
       >
@@ -751,6 +762,20 @@ export const Dropdown = ({
             className="bi bi-arrow-repeat icon-spin"
             style={{ color: "white" }}
           />
+        ) : isField ? (
+          <>
+            <span className="study-picker-name">
+              {selected?.id
+                ? selected.name
+                : getButtonText(selected, newExperimentProjectName)}
+            </span>
+            {selected?.id && (
+              <span className="study-picker-date">
+                {formatProjectDate(selected.created_at)}
+              </span>
+            )}
+            <i className="bi bi-chevron-down" aria-hidden="true"></i>
+          </>
         ) : (
           getButtonText(selected, newExperimentProjectName)
         )}

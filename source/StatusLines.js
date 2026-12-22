@@ -8,6 +8,8 @@ import { displayExperimentNeedsPopup } from "./components/ExperimentNeeds";
 import { durations } from "../threshold/preprocess/getDuration";
 import { Question } from "./components";
 import { isEmptyRepository } from "./repositoryState";
+import StudyStages from "./components/StudyStages";
+import StudyUrl from "./components/StudyUrl";
 
 import "./css/StatusLines.scss";
 
@@ -17,6 +19,9 @@ export default class StatusLines extends Component {
 
     this.popToUploadProlificToken = this.popToUploadProlificToken.bind(this);
     this.handleSignOut = this.handleSignOut.bind(this);
+    // On the Run page: whether the scientist has opened or closed the two
+    // account lines. null until the summary is clicked.
+    this.state = { accountsOpen: null };
   }
 
   async handleSignOut() {
@@ -82,10 +87,6 @@ export default class StatusLines extends Component {
 
   isLineActivated(step) {
     return this.props.completedSteps.includes(step);
-  }
-
-  getStatusLineFilename(filename) {
-    return <span className="status-line-content">{filename}</span>;
   }
 
   async componentDidMount() {
@@ -194,6 +195,7 @@ export default class StatusLines extends Component {
       prolificStudyStatus,
       profileStatement,
       newRepo,
+      currentStep,
     } = this.props;
     const viewingPreviousExperiment =
       activeExperiment !== "new" && activeExperiment !== newRepo;
@@ -225,6 +227,27 @@ export default class StatusLines extends Component {
       .toString()
       .trim();
 
+    // A file has been chosen, or a compiled study is open.
+    const studyChosen = !!filename || viewingPreviousExperiment;
+    // The Run page: one study is showing (same test as the title in App.js).
+    const onRunPage = viewingPreviousExperiment || currentStep === "running";
+    // The account lines are folded away on the Run page. They start open
+    // only when Prolific still needs something from the scientist (no token
+    // yet, or a token that failed), so that nothing asking for action is
+    // hidden. After a click on the summary, the scientist's choice holds.
+    const accountsNeedAttention = !prolificToken || prolificAccount === null;
+    const accountsOpen = this.state.accountsOpen ?? accountsNeedAttention;
+    const studyUrl =
+      showExperimentURL && user
+        ? `https://run.pavlovia.org/${user.username}/${effectiveProjectNameLowerCase}`
+        : "";
+    const openCompatibility = () =>
+      displayExperimentNeedsPopup(
+        previousCompatibilityRequirements,
+        functions.handleSetCompatibilityLanguage,
+        viewingPreviousExperiment,
+      );
+
     const prolificTokenHelp = (
       <Question
         title={"Change Prolific token"}
@@ -246,79 +269,88 @@ export default class StatusLines extends Component {
       />
     );
     return (
-      <ul className="status-lines" style={{ marginBottom: "8px" }}>
-        <StatusLine
-          activated={!!user}
-          title={"Pavlovia account"}
-          className="pavlovia-account-status"
-          content={
-            user ? (
-              <>
-                <span className="pavlovia-account-name">
-                  <img
-                    className="pavlovia-avatar"
-                    src={user.avatar_url}
-                    alt="Pavlovia Avatar"
-                    style={{
-                      height: "18px",
-                      width: "18px",
-                    }}
-                  ></img>
-                  {user.name} ({user.username})
-                </span>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.3rem",
-                  }}
-                >
-                  <button
-                    className="button-small button-grey"
-                    style={{
-                      color: "#FFFFFF",
-                      textShadow: "0 0 0 #FFFFFF",
-                    }}
-                    onClick={this.handleSignOut}
-                  >
-                    Log out of Pavlovia
-                  </button>
-                  <Question
-                    title={"Why log out of Pavlovia?"}
-                    text={`
-                      <p>Logging out disconnects your current Pavlovia session from EasyEyes and clears login data from this browser. Your Pavlovia experiments, data, settings, and files are not affected. After logging out, you'll return to the login screen and you'll need to log in again to use EasyEyes. Use this if you want to:
-                      <ul>
-                        <li>switch to a different Pavlovia account</li>
-                        <li>finish your session and log out securely</li>
-                        <li>fix login or authentication issues</li>
-                      </ul>
-                      </p>
-                    `}
-                  />
-                </div>
-              </>
-            ) : (
-              "Unconnected"
-            )
+      <>
+        <ul
+          className={
+            "status-lines" +
+            (onRunPage ? " accounts-collapsible" : "") +
+            (onRunPage && accountsOpen ? " accounts-open" : "")
           }
-        />
-
-        <StatusLine
-          activated={!!user}
-          title={"Prolific account"}
-          content={
-            user ? (
-              <>
-                {(prolificToken || prolificAccount === null) && (
-                  <span className="status-line-content prolific-account">
-                    {prolificAccount
-                      ? `${prolificAccount.name} (${prolificAccount.email})`
-                      : prolificAccount === null
-                      ? "Failed to connect, please check if your Prolific token is correct."
-                      : ""}
+          style={{ marginBottom: "8px" }}
+        >
+          {/* On the Run page the first row holds the way back to the Compiler
+              page (it does what the New button used to do) and, at its right,
+              a summary of the two accounts. The account lines themselves are
+              folded away there; a click on the summary opens and closes
+              them. */}
+          {onRunPage && (
+            <li className="back-line">
+              <button
+                type="button"
+                className="back-to-compiler"
+                onClick={() => functions.handleSetActivateExperiment("REFRESH")}
+              >
+                <i className="bi bi-arrow-left" aria-hidden="true"></i>
+                <span>Back to Compiler page</span>
+              </button>
+              {user && (
+                <button
+                  type="button"
+                  className="accounts-toggle"
+                  aria-expanded={accountsOpen}
+                  onClick={() => this.setState({ accountsOpen: !accountsOpen })}
+                >
+                  <i className="bi bi-person-circle" aria-hidden="true"></i>
+                  <span className="visually-hidden">Accounts: </span>
+                  <span className="accounts-toggle-part">
+                    <span className="accounts-toggle-label">Pavlovia</span>{" "}
+                    <span className="accounts-toggle-value">
+                      {user.username}
+                    </span>
+                  </span>{" "}
+                  {prolificAccount && (
+                    <>
+                      <span className="accounts-toggle-dot" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="accounts-toggle-part">
+                        <span className="accounts-toggle-label">Prolific</span>{" "}
+                        <span className="accounts-toggle-value">
+                          {prolificAccount.email}
+                        </span>
+                      </span>
+                    </>
+                  )}
+                  <i
+                    className={
+                      "bi accounts-toggle-chevron " +
+                      (accountsOpen ? "bi-chevron-up" : "bi-chevron-down")
+                    }
+                    aria-hidden="true"
+                  ></i>
+                </button>
+              )}
+            </li>
+          )}
+          <StatusLine
+            activated={!!user}
+            title={"Pavlovia account"}
+            className="pavlovia-account-status"
+            content={
+              user ? (
+                <>
+                  <span className="pavlovia-account-name">
+                    <img
+                      className="pavlovia-avatar"
+                      src={user.avatar_url}
+                      alt="Pavlovia Avatar"
+                      style={{
+                        height: "18px",
+                        width: "18px",
+                      }}
+                    ></img>
+                    {user.name} ({user.username})
                   </span>
-                )}
-                {prolificToken ? (
                   <div
                     style={{
                       display: "flex",
@@ -332,175 +364,181 @@ export default class StatusLines extends Component {
                         color: "#FFFFFF",
                         textShadow: "0 0 0 #FFFFFF",
                       }}
-                      onClick={async () => {
-                        this.popToUploadProlificToken();
-                      }}
+                      onClick={this.handleSignOut}
                     >
-                      Change Prolific token
+                      Log out of Pavlovia
                     </button>
-                    {prolificTokenHelp}
+                    <Question
+                      title={"Why log out of Pavlovia?"}
+                      text={`
+                        <p>Logging out disconnects your current Pavlovia session from EasyEyes and clears login data from this browser. Your Pavlovia experiments, data, settings, and files are not affected. After logging out, you'll return to the login screen and you'll need to log in again to use EasyEyes. Use this if you want to:
+                        <ul>
+                          <li>switch to a different Pavlovia account</li>
+                          <li>finish your session and log out securely</li>
+                          <li>fix login or authentication issues</li>
+                        </ul>
+                        </p>
+                      `}
+                    />
                   </div>
-                ) : (
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "0.3rem",
-                    }}
-                  >
-                    <button
-                      className="button-small button-grey"
-                      onClick={async (e) => {
-                        // change this button class to button-wait
-                        e.target.classList.add("button-wait");
-                        this.popToUploadProlificToken();
-                      }}
-                    >
-                      Connect to Prolific
-                    </button>
-                    {prolificTokenHelp}
-                  </div>
-                )}
-              </>
-            ) : (
-              "Please connect to Pavlovia first"
-            )
-          }
-        />
-        <StatusLine
-          activated={!!filename || viewingPreviousExperiment}
-          title={"File"}
-          content={
-            viewingPreviousExperiment
-              ? originalFileName
-              : filename
-              ? this.getStatusLineFilename(filename)
-              : ""
-          }
-        />
-        {/* Status Line for Compatibility Requirements */}
-        <StatusLine
-          activated={!!filename || viewingPreviousExperiment}
-          title={"Device Compatibility"}
-          content={
-            <>
-              <span
-                className="experiment-needs"
-                onClick={() =>
-                  displayExperimentNeedsPopup(
-                    previousCompatibilityRequirements,
-                    functions.handleSetCompatibilityLanguage,
-                    viewingPreviousExperiment,
-                  )
-                }
-                style={{
-                  textDecoration: "underline",
-                  cursor: "pointer",
-                }}
-                onMouseEnter={(e) => (e.target.style.fontWeight = "bold")}
-                onMouseLeave={(e) => (e.target.style.fontWeight = "normal")}
-              >
-                {viewingPreviousExperiment
-                  ? previousCompatibilityRequirements
-                  : globalCompatibilityReq.t}
-              </span>
-            </>
-          }
-        />
-        <StatusLine
-          activated={!!filename || viewingPreviousExperiment}
-          title={"_language"}
-          content={
-            viewingPreviousExperiment
-              ? previousExperimentLanguage || DEFAULT_EXPERIMENT_LANGUAGE
-              : user?.currentExperiment?._language ||
-                DEFAULT_EXPERIMENT_LANGUAGE
-          }
-        />
-        {phrasesColumnName && (
+                </>
+              ) : (
+                "Unconnected"
+              )
+            }
+          />
+
           <StatusLine
-            activated={!!filename || viewingPreviousExperiment}
-            title={"_phrasesColumnName"}
-            content={phrasesColumnName}
+            activated={!!user}
+            title={"Prolific account"}
+            content={
+              user ? (
+                <>
+                  {(prolificToken || prolificAccount === null) && (
+                    <span className="status-line-content prolific-account">
+                      {prolificAccount
+                        ? `${prolificAccount.name} (${prolificAccount.email})`
+                        : prolificAccount === null
+                        ? "Failed to connect, please check if your Prolific token is correct."
+                        : ""}
+                    </span>
+                  )}
+                  {prolificToken ? (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.3rem",
+                      }}
+                    >
+                      <button
+                        className="button-small button-grey"
+                        style={{
+                          color: "#FFFFFF",
+                          textShadow: "0 0 0 #FFFFFF",
+                        }}
+                        onClick={async () => {
+                          this.popToUploadProlificToken();
+                        }}
+                      >
+                        Change Prolific token
+                      </button>
+                      {prolificTokenHelp}
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.3rem",
+                      }}
+                    >
+                      <button
+                        className="button-small button-grey"
+                        onClick={async (e) => {
+                          // change this button class to button-wait
+                          e.target.classList.add("button-wait");
+                          this.popToUploadProlificToken();
+                        }}
+                      >
+                        Connect to Prolific
+                      </button>
+                      {prolificTokenHelp}
+                    </div>
+                  )}
+                </>
+              ) : (
+                "Please connect to Pavlovia first"
+              )
+            }
+          />
+        </ul>
+        {/* The study's own facts, under the accounts and above the gray box:
+            Device compatibility, URL, Sound profiles. Each has a small gray
+            label over its value. Compatibility comes first: it matters to the
+            scientist as much as the accounts do. Its label is green, with a
+            small computer before it and a chevron after, to say that it
+            opens; a click anywhere on the label or the statement opens the
+            full statement. */}
+        {studyChosen && (
+          <ul className="study-facts">
+            <li className="study-fact compatibility-status">
+              <button
+                type="button"
+                className="compat-open"
+                onClick={openCompatibility}
+              >
+                <span className="fact-title">
+                  <i className="bi bi-laptop" aria-hidden="true"></i>
+                  <span className="fact-title-text">Device compatibility</span>
+                  <i
+                    className="bi bi-chevron-right compat-chevron"
+                    aria-hidden="true"
+                  ></i>
+                </span>
+                <span className="fact-content experiment-needs">
+                  {viewingPreviousExperiment
+                    ? previousCompatibilityRequirements
+                    : globalCompatibilityReq.t}
+                </span>
+              </button>
+            </li>
+            {studyUrl && (
+              <li className="study-fact study-url-status">
+                <span className="fact-title">
+                  <i className="bi bi-link-45deg" aria-hidden="true"></i>
+                  <span className="fact-title-text">URL</span>
+                </span>
+                <span className="fact-content">
+                  <StudyUrl url={studyUrl} />
+                </span>
+              </li>
+            )}
+            {showExperimentURL && (
+              <li className="study-fact sound-profiles-status">
+                <span className="fact-title">
+                  <span className="fact-title-text">Sound profiles</span>
+                </span>
+                <span className="fact-content">{profileStatement}</span>
+              </li>
+            )}
+          </ul>
+        )}
+        {/* Then the gray box: the study's three stages (Spreadsheet, Pavlovia
+            repository, Prolific online recruiter). */}
+        {studyChosen && (
+          <StudyStages
+            file={viewingPreviousExperiment ? originalFileName : filename}
+            language={
+              viewingPreviousExperiment
+                ? previousExperimentLanguage || DEFAULT_EXPERIMENT_LANGUAGE
+                : user?.currentExperiment?._language ||
+                  DEFAULT_EXPERIMENT_LANGUAGE
+            }
+            phrasesColumnName={phrasesColumnName}
+            minutes={
+              viewingPreviousExperiment
+                ? previousExperimentDuration
+                : user && filename && experimentStatus === "RUNNING"
+                ? durations.durationForStatusline
+                : ""
+            }
+            pavlovia={
+              viewingPreviousExperiment
+                ? this.getExperimentStatus(previousExperimentStatus)
+                : user && filename && projectName
+                ? this.getExperimentStatus(experimentStatus)
+                : ""
+            }
+            pavloviaRunning={
+              viewingPreviousExperiment
+                ? previousExperimentStatus === "RUNNING"
+                : experimentStatus === "RUNNING"
+            }
+            prolific={showExperimentURL ? prolificStudyStatus : ""}
           />
         )}
-
-        <StatusLine
-          activated={
-            !!(user && filename && experimentStatus === "RUNNING") ||
-            viewingPreviousExperiment
-          }
-          title={"Estimated minutes"}
-          content={
-            viewingPreviousExperiment
-              ? previousExperimentDuration
-              : user && filename && experimentStatus === "RUNNING"
-              ? durations.durationForStatusline
-              : ""
-          }
-        />
-
-        <StatusLine
-          activated={showExperimentURL}
-          title={"URL"}
-          content={
-            (user && projectName && experimentStatus === "RUNNING") ||
-            (viewingPreviousExperiment &&
-              previousExperimentStatus === "RUNNING") ? (
-              <a
-                href={`https://run.pavlovia.org/${user.username}/${effectiveProjectNameLowerCase}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{
-                  color: "#666",
-                  wordBreak: "break-all",
-                }}
-              >{`https://run.pavlovia.org/${user.username}/${effectiveProjectNameLowerCase}`}</a>
-            ) : (
-              ""
-            )
-          }
-        />
-
-        <StatusLine
-          activated={
-            !!(user && filename && projectName) || viewingPreviousExperiment
-          }
-          title={"Pavlovia"}
-          content={
-            viewingPreviousExperiment
-              ? this.getExperimentStatus(previousExperimentStatus)
-              : user && filename && projectName
-              ? this.getExperimentStatus(experimentStatus)
-              : ""
-          }
-        />
-
-        <StatusLine
-          activated={showExperimentURL && Boolean(prolificStudyStatus)}
-          title={"Prolific"}
-          content={
-            (user && projectName && experimentStatus === "RUNNING") ||
-            (viewingPreviousExperiment &&
-              previousExperimentStatus === "RUNNING")
-              ? prolificStudyStatus
-              : ""
-          }
-        />
-
-        <StatusLine
-          activated={showExperimentURL}
-          title={"Profiles"}
-          content={profileStatement}
-        />
-
-        {/* <hr
-          style={{
-            margin: "0.75rem 0",
-            opacity: "0.15",
-          }}
-        /> */}
-      </ul>
+      </>
     );
   }
 }

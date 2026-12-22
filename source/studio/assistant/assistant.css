@@ -1,119 +1,101 @@
-/* EasyEyes Assistant: round button + a full-height side pane along the right
-   edge, inset a little from the top and bottom so its rounded left corners
-   read cleanly. Scoped under .ee-studio like the rest of the Studio
-   (styles.css holds the shared tokens). */
+/* EasyEyes Assistant: a button in the Studio's title row + a side pane along
+   the right edge, from under that row to a little above the bottom of the
+   window, so its rounded left corners read cleanly. Scoped under .ee-studio
+   like the rest of the Studio (styles.css holds the shared tokens). */
 
 .ee-studio {
   --asst-width: 400px;
-  --asst-fab: 44px; /* trigger size */
+  --asst-top: 12px; /* the pane's top edge; set inline, follows the title row */
   --asst-radius: 16px;
   --asst-soft-bg: #f5f7f6;
   --asst-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --asst-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 /* ---------- trigger ---------- */
 
-/* Logo only, and unmistakably AI: a 44px squircle (corners rounded to
-   ~40% of the side, so it sits between a rounded square and a circle),
-   white face, and a thin ring drawn in a slowly turning green→teal→blue conic
-   gradient (the border is a gradient painted in the border box behind a
-   white padding box). A small sparkle badge sits on the corner. While the
-   assistant works, the ring turns faster. */
-@property --asst-ring {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
+/* The button sits at the right end of the Studio's title row (AssistantPanel
+   portals it into .studio-head-actions): a labelled pill with a spark. It is
+   a toggle — tinted while the pane is open — and nothing floats over the
+   grid. While the assistant works, the spark gives way to a small spinner. */
+.ee-studio .asst-trigger-wrap {
+  position: relative;
+  display: inline-flex;
 }
 
-.ee-studio .asst-fab {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 1200;
-  width: var(--asst-fab);
-  height: var(--asst-fab);
-  padding: 0;
+.ee-studio .asst-trigger {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  border: 1.5px solid transparent;
-  border-radius: 40%;
-  background:
-    linear-gradient(#fff, #fff) padding-box,
-    conic-gradient(
-        from var(--asst-ring),
-        #019267,
-        #2fc39a,
-        #8ec5ff,
-        #b89cff,
-        #019267
-      )
-      border-box;
-  color: var(--ink);
+  gap: 6px;
+  height: 30px;
+  padding: 0 13px 0 10px;
+  border: 1px solid #cfe5db;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--dark-green);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.06),
-    0 4px 14px rgba(1, 146, 103, 0.16);
-  animation: asst-ring-turn 6s linear infinite;
   transition:
-    right 0.22s ease,
-    box-shadow 0.15s ease,
-    transform 0.15s ease;
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
   -webkit-tap-highlight-color: transparent;
 }
 
-@keyframes asst-ring-turn {
-  to {
-    --asst-ring: 360deg;
-  }
+.ee-studio .asst-trigger:hover {
+  background: #eef7f2;
+  border-color: var(--green);
 }
 
-/* The sparkle badge: a four-point star on green, at the top-right corner. */
-.ee-studio .asst-fab::before {
-  content: "";
-  position: absolute;
-  right: -3px;
-  top: -3px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--green);
-  box-shadow: 0 0 0 2px #fff;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='white' d='M8 2.2c.5 2.6 1.6 3.7 4.2 4.2C9.6 6.9 8.5 8 8 10.6 7.5 8 6.4 6.9 3.8 6.4 6.4 5.9 7.5 4.8 8 2.2zM12.2 10.2c.2 1.1.7 1.6 1.8 1.8-1.1.2-1.6.7-1.8 1.8-.2-1.1-.7-1.6-1.8-1.8 1.1-.2 1.6-.7 1.8-1.8z'/></svg>");
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: 12px 12px;
+.ee-studio .asst-trigger.open {
+  background: #dff1e8;
+  border-color: var(--green);
 }
 
-.ee-studio .asst-fab svg {
-  display: block;
-  flex: none;
-}
-
-.ee-studio .asst-fab:hover {
-  transform: translateY(-1px);
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.06),
-    0 8px 20px rgba(1, 146, 103, 0.24);
-}
-
-.ee-studio .asst-fab:active {
-  transform: translateY(0) scale(0.97);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
-}
-
-.ee-studio .asst-fab:focus-visible {
+.ee-studio .asst-trigger:focus-visible {
   outline: none;
   box-shadow:
     0 0 0 2px #fff,
     0 0 0 4px var(--green);
 }
 
-/* While the callout is up, the trigger gives two small bounces. */
-.ee-studio .asst-fab.nudging {
-  animation:
-    asst-ring-turn 6s linear infinite,
-    asst-bob 1.6s ease-in-out 2;
+.ee-studio .asst-trigger-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--green);
+}
+
+.ee-studio .asst-trigger-icon svg {
+  display: block;
+}
+
+/* The page gives every element its own text colour, so the spark is told to
+   take the icon's green. */
+.ee-studio .asst-trigger-icon * {
+  color: inherit;
+}
+
+.ee-studio .asst-trigger-spinner {
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1.5px solid var(--green);
+  border-right-color: transparent;
+  animation: asst-spin 0.8s linear infinite;
+}
+
+/* While the callout is up, the button gives two small bounces. */
+.ee-studio .asst-trigger.nudging {
+  animation: asst-bob 1.6s ease-in-out 2;
 }
 
 @keyframes asst-bob {
@@ -122,26 +104,27 @@
     transform: translateY(0);
   }
   30% {
-    transform: translateY(-6px);
+    transform: translateY(4px);
   }
   55% {
     transform: translateY(0);
   }
   70% {
-    transform: translateY(-3px);
+    transform: translateY(2px);
   }
 }
 
-/* The callout: a small speech bubble above the trigger, right-aligned to
-   it, with a tail pointing down at the button. */
+/* The callout: a small speech bubble under the button, right-aligned to it,
+   with a tail pointing up at it. */
 .ee-studio .asst-nudge {
-  position: fixed;
-  right: 20px;
-  bottom: calc(20px + var(--asst-fab) + 14px);
-  z-index: 1201;
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  z-index: 1;
   display: flex;
   align-items: flex-start;
   gap: 2px;
+  width: max-content;
   max-width: 280px;
   padding: 10px 8px 10px 12px;
   background: #fff;
@@ -156,20 +139,20 @@
 .ee-studio .asst-nudge::after {
   content: "";
   position: absolute;
-  right: 26px;
-  bottom: -7px;
+  right: 40px;
+  top: -7px;
   width: 12px;
   height: 12px;
   background: #fff;
-  border-right: 1px solid #e1e5e3;
-  border-bottom: 1px solid #e1e5e3;
+  border-left: 1px solid #e1e5e3;
+  border-top: 1px solid #e1e5e3;
   transform: rotate(45deg);
 }
 
 @keyframes asst-nudge-in {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.97);
+    transform: translateY(-8px) scale(0.97);
   }
   to {
     opacity: 1;
@@ -223,21 +206,11 @@
   color: var(--ink);
 }
 
-/* Slides left to sit beside the open pane. */
-.ee-studio .asst-fab.open {
-  right: calc(var(--asst-width) + 20px);
-}
-
-/* Working: the ring turns faster. */
-.ee-studio .asst-fab.busy {
-  animation-duration: 1.6s;
-}
-
 /* ---------- pane ---------- */
 
 .ee-studio .asst-drawer {
   position: fixed;
-  top: 12px;
+  top: var(--asst-top);
   right: 0;
   bottom: 12px;
   z-index: 1190;
@@ -254,7 +227,7 @@
   overflow: hidden;
   transform: translateX(100%);
   transition:
-    transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
+    transform 0.22s var(--asst-ease),
     visibility 0.22s;
   visibility: hidden;
 }
@@ -266,8 +239,7 @@
 
 /* The pane's width (--asst-width) is set inline on .asst-root by the drag
    handle / widen button. While dragging, nothing eases. */
-.ee-studio .asst-root.resizing .asst-drawer,
-.ee-studio .asst-root.resizing .asst-fab {
+.ee-studio .asst-root.resizing .asst-drawer {
   transition: none;
 }
 
@@ -1809,15 +1781,14 @@
     top: 0;
     bottom: 0;
   }
-  .ee-studio .asst-resizer,
-  .ee-studio .asst-fab.open {
+  .ee-studio .asst-resizer {
     display: none;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ee-studio .asst-fab,
-  .ee-studio .asst-fab.nudging,
+  .ee-studio .asst-trigger,
+  .ee-studio .asst-trigger.nudging,
   .ee-studio .asst-nudge,
   .ee-studio .asst-drawer,
   .ee-studio .asst-entry,
@@ -1827,7 +1798,8 @@
     transition: none;
     animation: none;
   }
-  .ee-studio .asst-step.working::before {
+  .ee-studio .asst-step.working::before,
+  .ee-studio .asst-trigger-spinner {
     animation: none;
     border-right-color: var(--green);
   }

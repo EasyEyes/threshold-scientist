@@ -1,8 +1,9 @@
 /**
- * The assistant's pane: a raised white pill at the bottom right of the
- * Studio (the EasyEyes mark + "Assistant") opens a full-height side pane
- * along the right edge. Native to the Studio — same type and tokens as the
- * rest of the panel (assistant.css).
+ * The assistant's pane: an "Assistant" button in the Studio's title row
+ * opens a side pane along the right edge, from under that row to the bottom
+ * of the window. The button is a toggle, so it closes the pane too (as do
+ * the × in the pane's header and Escape). Native to the Studio — same type
+ * and tokens as the rest of the panel (assistant.css).
  *
  * The transcript is a lab log, not a chat: each request is an entry with a
  * time, the steps the assistant took run as a timeline under it (each one
@@ -13,11 +14,13 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   useAssistant,
   type AssistantHost,
@@ -48,7 +51,7 @@ import {
 import "./assistant.css";
 
 /**
- * Teaching callout over the trigger ("New — describe your study…"). Kept
+ * Teaching callout under the button ("New — describe your study…"). Kept
  * but switched off until there is a real moment to show it.
  */
 const NUDGE_ENABLED = false;
@@ -62,6 +65,16 @@ const WIDTH_MAX = 960;
 /** Room the grid must keep, so the pane cannot swallow the Studio. */
 const STUDIO_MIN_VISIBLE = 240;
 const WIDTH_KEY = "easyeyes-studio-assistant-width";
+
+/**
+ * Where the pane's top edge sits: this far under the Studio's title row, so
+ * the site's menu and the assistant's own button in that row stay in reach,
+ * and never closer than the inset to the top of the window.
+ */
+const PANE_GAP = 8;
+const PANE_INSET = 12;
+/** The pane's id, for the button's aria-controls. */
+const PANE_ID = "easyeyes-studio-assistant-pane";
 
 const clampWidth = (w: number): number =>
   Math.round(
@@ -90,6 +103,11 @@ const saveWidth = (w: number) => {
 
 interface Props extends AssistantHost {
   signedIn: boolean;
+  /**
+   * Where the assistant's button goes: an element in the Studio's title row
+   * (StudioPanel's .studio-head-actions). Null until that row has mounted.
+   */
+  triggerSlot: HTMLElement | null;
   /** The row or cell last clicked in the grid — shown in the strip under the header. */
   focus: GridFocus | null;
 }
@@ -142,6 +160,28 @@ function HeroMark() {
         <EasyEyesLogo size={30} />
       </span>
     </div>
+  );
+}
+
+/** The button's icon: a spark, the usual sign for an assistant. */
+function SparkIcon() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width="16"
+      height="16"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M7 1.6c.6 3.3 2.1 4.8 5.4 5.4C9.1 7.6 7.6 9.1 7 12.4 6.4 9.1 4.9 7.6 1.6 7 4.9 6.4 6.4 4.9 7 1.6z"
+        fill="currentColor"
+      />
+      <path
+        d="M12.6 10.2c.25 1.35.85 1.95 2.2 2.2-1.35.25-1.95.85-2.2 2.2-.25-1.35-.85-1.95-2.2-2.2 1.35-.25 1.95-.85 2.2-2.2z"
+        fill="currentColor"
+      />
+    </svg>
   );
 }
 
@@ -845,6 +885,7 @@ function Working({ since }: { since: number }) {
 
 export function AssistantPanel({
   signedIn,
+  triggerSlot,
   focus,
   getContext,
   applyTable,
@@ -853,7 +894,7 @@ export function AssistantPanel({
 }: Props) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
-  // A callout above the trigger (speech bubble + two bounces of the button),
+  // A callout under the button (speech bubble + two bounces of the button),
   // meant as a teaching moment. Off for now: NUDGE_ENABLED gates the timer;
   // later this can be driven by state instead (first visit, table errors…).
   const [nudge, setNudge] = useState(false);
@@ -962,6 +1003,41 @@ export function AssistantPanel({
     window.addEventListener("pointercancel", stop);
   };
 
+  // The pane starts under the Studio's title row (which holds the button
+  // and stays pinned): its top follows that row's bottom edge as the page
+  // scrolls. Without a title row it starts at the top of the Studio.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [paneTop, setPaneTop] = useState(PANE_INSET);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const studio = rootRef.current?.closest(".ee-studio");
+    if (!studio) return;
+    const head = studio.querySelector(".studio-head");
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const edge = head
+        ? head.getBoundingClientRect().bottom
+        : studio.getBoundingClientRect().top;
+      setPaneTop(Math.max(PANE_INSET, Math.round(edge) + PANE_GAP));
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    measure();
+    // Capture: whichever element scrolls the page, the pane follows.
+    window.addEventListener("scroll", schedule, {
+      passive: true,
+      capture: true,
+    });
+    window.addEventListener("resize", schedule);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", schedule, { capture: true });
+      window.removeEventListener("resize", schedule);
+    };
+  }, [open]);
+
   // Keep the newest entry in view; focus the box when the pane opens.
   useEffect(() => {
     const el = logRef.current;
@@ -1032,44 +1108,70 @@ export function AssistantPanel({
 
   return (
     <div
+      ref={rootRef}
       className={`asst-root${resizing ? " resizing" : ""}`}
-      style={{ "--asst-width": `${width}px` } as CSSProperties}
+      style={
+        {
+          "--asst-width": `${width}px`,
+          "--asst-top": `${paneTop}px`,
+        } as CSSProperties
+      }
     >
-      {nudge && !open && (
-        <div className="asst-nudge" role="status">
-          <button
-            className="asst-nudge-body"
-            onClick={() => setOpen(true)}
-            title="Open the EasyEyes Assistant"
-          >
-            <span className="asst-nudge-kicker">New</span>
-            Describe your study in plain English — the assistant builds it.
-          </button>
-          <button
-            className="asst-nudge-close"
-            onClick={() => setNudge(false)}
-            aria-label="Dismiss"
-            title="Dismiss"
-          >
-            ×
-          </button>
-        </div>
-      )}
-      <button
-        className={`asst-fab${open ? " open" : ""}${busy ? " busy" : ""}${
-          nudge && !open ? " nudging" : ""
-        }`}
-        onClick={() => setOpen((o) => !o)}
-        title={
-          open ? "Close the EasyEyes Assistant" : "Open the EasyEyes Assistant"
-        }
-        aria-expanded={open}
-        aria-label="EasyEyes Assistant"
-      >
-        <EasyEyesLogo size={26} />
-      </button>
+      {/* The button, in the Studio's title row. */}
+      {triggerSlot &&
+        createPortal(
+          <span className="asst-trigger-wrap">
+            <button
+              type="button"
+              className={`asst-trigger${open ? " open" : ""}${
+                nudge && !open ? " nudging" : ""
+              }`}
+              onClick={() => setOpen((o) => !o)}
+              title={
+                open
+                  ? "Close the EasyEyes Assistant"
+                  : "Open the EasyEyes Assistant"
+              }
+              aria-expanded={open}
+              aria-controls={PANE_ID}
+              aria-label="EasyEyes Assistant"
+            >
+              <span className="asst-trigger-icon">
+                {busy ? (
+                  <span className="asst-trigger-spinner" />
+                ) : (
+                  <SparkIcon />
+                )}
+              </span>
+              Assistant
+            </button>
+            {nudge && !open && (
+              <div className="asst-nudge" role="status">
+                <button
+                  className="asst-nudge-body"
+                  onClick={() => setOpen(true)}
+                  title="Open the EasyEyes Assistant"
+                >
+                  <span className="asst-nudge-kicker">New</span>
+                  Describe your study in plain English — the assistant builds
+                  it.
+                </button>
+                <button
+                  className="asst-nudge-close"
+                  onClick={() => setNudge(false)}
+                  aria-label="Dismiss"
+                  title="Dismiss"
+                >
+                  ×
+                </button>
+              </div>
+            )}
+          </span>,
+          triggerSlot,
+        )}
 
       <aside
+        id={PANE_ID}
         className={`asst-drawer${open ? " open" : ""}`}
         aria-hidden={!open}
       >

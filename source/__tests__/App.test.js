@@ -3,7 +3,7 @@ jest.mock("../components/prolificPersistence", () => ({
   getRecruitmentServiceConfig: jest.fn(),
 }));
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import App, { normalizeRecruitmentInformation } from "../App";
 import Running from "../Running";
 import { formatLocalDeploymentTime } from "../freshness/formatLocalDeploymentTime";
@@ -412,8 +412,11 @@ describe("empty repository view lifecycle", () => {
     expect(getByRole("button", { name: "Refresh" })).toBeEnabled();
     expect(container.querySelectorAll(".icon-holder")).toHaveLength(2);
 
-    fireEvent.click(getByRole("button", { name: "New" }));
-    expect(handleSetActivateExperiment).toHaveBeenCalledWith("REFRESH");
+    // The way back is "Back to Compiler page", under the account lines
+    // (StatusLines.js); this screen no longer has a New button.
+    expect(
+      screen.queryByRole("button", { name: "New" }),
+    ).not.toBeInTheDocument();
   });
 });
 

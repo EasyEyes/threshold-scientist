@@ -53,7 +53,8 @@ main.ee-studio-wide {
   display: flex;
   flex-direction: column;
   /* At least the viewport below the page navbar. The page itself scrolls a
-     bounded amount — past the navbar, the title and the toolbar — which lets
+     bounded amount — past the navbar and the toolbar (the title row stays
+     pinned) — which lets
      the editor (a full viewport tall, see .editor) take the whole screen while
      the sidebar stays put (sticky) and the grid's header row stays frozen
      inside .grid-wrap. */
@@ -62,13 +63,32 @@ main.ee-studio-wide {
 
 /* ---------- panel header ---------- */
 
+/* Pinned to the top of the window while the Studio is on screen, so the
+   assistant's button at its right end is always in reach. Its height is a
+   token because the editor and the sidebar below make room for it. */
+.ee-studio {
+  --studio-head-h: 47px; /* 30px button + 16px padding + 1px rule */
+}
+
 .ee-studio .studio-head {
+  position: sticky;
+  top: 0;
+  z-index: 10;
   display: flex;
   align-items: center;
   gap: 10px;
+  min-height: var(--studio-head-h);
   padding: 8px 20px;
   background: #fff;
   border-bottom: 1px solid #f0f0f0;
+}
+
+/* Right end of the title row: the assistant's button. */
+.ee-studio .studio-head-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .ee-studio .studio-title {
@@ -227,8 +247,9 @@ main.ee-studio-wide {
      header or the sidebar out of view. The 100px leaves room for the
      workspace padding plus what sits below the grid (the footnote and the
      page footer), so at the page's maximum scroll the grid's top edge, and
-     with it the header row, is still on screen. */
-  height: calc(100vh - 100px);
+     with it the header row, is still on screen — under the pinned title
+     row, hence its height off as well. */
+  height: calc(100vh - 100px - var(--studio-head-h));
   min-height: 420px;
   background: #fff;
   border: 1px solid var(--line);
@@ -248,9 +269,9 @@ main.ee-studio-wide {
   /* Stays in view while the page scrolls, so the definition of the clicked
      parameter (first panel) and the checks are always beside the grid. */
   position: sticky;
-  top: 14px;
+  top: calc(var(--studio-head-h) + 14px);
   align-self: flex-start;
-  max-height: calc(100vh - 100px);
+  max-height: calc(100vh - 100px - var(--studio-head-h));
   overflow-y: auto;
 }
 
