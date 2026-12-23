@@ -121,7 +121,6 @@ jest.mock("../../threshold/components/easyeyesBaseUrl", () => ({
 }));
 
 jest.mock("../studio/resources", () => ({
-  RESOURCE_TYPE_LABELS: { fonts: "Fonts", forms: "Forms" },
   RESOURCE_TYPE_OF_KIND: { font: "fonts", form: "forms" },
   userResourceStatus: (n, catalog, localNames = []) => {
     if (localNames.includes(n.filename)) return "local";
@@ -471,6 +470,39 @@ describe("runTool", () => {
     expect(
       runTool("list_resources", {}, ctxFor(base(), { signedIn: false })).result,
     ).toMatch(/Not signed in/);
+  });
+
+  it("uses the same unified sound list as the scientist-facing catalog", () => {
+    const ctx = ctxFor(base(), {
+      resourceCatalog: settledResourceCatalog(
+        readyResourceListings({
+          folders: ["faces.zip", "speech.zip"],
+          sounds: ["siren.wav"],
+        }),
+      ),
+      folderKinds: { "faces.zip": "images", "speech.zip": "sound" },
+    });
+    expect(runTool("list_resources", { kind: "sounds" }, ctx).result).toBe(
+      "sounds (2): siren.wav, speech.zip",
+    );
+    expect(runTool("list_resources", { kind: "folders" }, ctx).isError).toBe(
+      true,
+    );
+  });
+
+  it("does not guess stimulus categories while archives are being classified", () => {
+    const ctx = ctxFor(base(), {
+      resourceCatalog: settledResourceCatalog(
+        readyResourceListings({
+          folders: ["faces.zip", "speech.zip"],
+          sounds: ["siren.wav"],
+        }),
+      ),
+      resourcesSorting: true,
+    });
+    expect(runTool("list_resources", { kind: "sounds" }, ctx).result).toBe(
+      "sounds: unavailable (classifying sound and image archives)",
+    );
   });
 
   it("asks the scientist and renames the experiment", () => {

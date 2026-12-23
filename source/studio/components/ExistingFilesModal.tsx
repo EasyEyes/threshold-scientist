@@ -1,19 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
-import { resourcesFileTypes } from "../../../threshold/preprocess/constants";
+import React, { useEffect, useMemo, useState } from "react";
+import type { ResourceCatalog } from "../../../threshold/preprocess/resourceCatalog";
 import {
-  failedResourceTypes,
-  resourceListingFor,
-  type ResourceCatalog,
-  type ResourceType,
-} from "../../../threshold/preprocess/resourceCatalog";
-import {
-  paramsReferencing,
   resourceTypeLabel,
-  type NeededResource,
-} from "../resources";
+  scientistResourceListings,
+  scientistResourceTypes,
+  type FolderKinds,
+  type ScientistResourceType,
+} from "../../components/scientistResources";
+import { paramsReferencing, type NeededResource } from "../resources";
 
 interface Props {
   resourceCatalog: ResourceCatalog;
+  /** Shared ZIP classifications, also used by Compiler and the assistant. */
+  folderKinds: FolderKinds;
   onRetry?: () => void;
   /** What the current table references — to mark files it uses. */
   needed: NeededResource[];
@@ -21,7 +20,7 @@ interface Props {
 }
 
 interface FileRow {
-  type: ResourceType;
+  type: ScientistResourceType;
   name: string;
 }
 
@@ -33,19 +32,26 @@ const extensionOf = (name: string): string => {
 /** Browse ready listings without interpreting failed listings as empty. */
 export function ExistingFilesModal({
   resourceCatalog,
+  folderKinds,
   onRetry,
   needed,
   onClose,
 }: Props) {
-  const types = resourcesFileTypes;
-  const namesOf = (type: ResourceType): string[] => {
-    const listing = resourceListingFor(resourceCatalog, type);
+  const types = scientistResourceTypes;
+  const resourceListings = useMemo(
+    () => scientistResourceListings(resourceCatalog, folderKinds),
+    [resourceCatalog, folderKinds],
+  );
+  const namesOf = (type: ScientistResourceType): string[] => {
+    const listing = resourceListings[type];
     return listing.kind === "ready" ? listing.names : [];
   };
-  const countOf = (type: ResourceType) => namesOf(type).length;
-  const failedTypes = failedResourceTypes(resourceCatalog);
+  const countOf = (type: ScientistResourceType) => namesOf(type).length;
+  const failedTypes = types.filter(
+    (type) => resourceListings[type].kind === "failed",
+  );
   const total = types.reduce((n, type) => n + countOf(type), 0);
-  const [selected, setSelected] = useState<ResourceType>(
+  const [selected, setSelected] = useState<ScientistResourceType>(
     () => types.find((type) => countOf(type) > 0) ?? types[0],
   );
   const [query, setQuery] = useState("");
@@ -80,7 +86,7 @@ export function ExistingFilesModal({
         namesOf(selected).map((name) => ({ type: selected, name })),
       ),
     };
-  }, [q, query, selected, resourceCatalog]);
+  }, [q, query, selected, resourceListings]);
 
   const retryNotice = failedTypes.length > 0 && (
     <p className="panel-note">
@@ -174,11 +180,14 @@ export function ExistingFilesModal({
                     ) : (
                       <ul>
                         {shown.rows.map((row) => {
-                          const usedBy = paramsReferencing(
-                            row.type,
-                            row.name,
-                            needed,
-                          );
+                          const usedBy = [
+                            ...new Set([
+                              ...paramsReferencing(row.type, row.name, needed),
+                              ...(row.name.toLowerCase().endsWith(".zip")
+                                ? paramsReferencing("folders", row.name, needed)
+                                : []),
+                            ]),
+                          ];
                           const ext = extensionOf(row.name);
                           return (
                             <li

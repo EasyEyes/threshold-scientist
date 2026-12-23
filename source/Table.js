@@ -662,18 +662,9 @@ export default class Table extends Component {
         this.props.isCompiledFromArchiveBool,
         async (
           user,
-          requestedForms, // : any,
-          requestedFontList, // : string[],
-          requestedTextList, // : string[],
-          requestedFolderList, // : string[],
-          requestedImageList,
-          requestedCodeList, // : string[],
+          requestedResources,
           fileList, // : File[],
           errorList, // : any[]
-          requestedImpulseResponseList, // : string[]
-          requestedFrequencyResponseList, // : string[]
-          requestedTargetSoundListList, // : string[]
-          requestedPhraseFileName, // : string
           compileStatus,
         ) => {
           if (!isCurrent()) return;
@@ -701,30 +692,29 @@ export default class Table extends Component {
           if (!isCurrent()) return;
           this.props.scrollToCurrentStep();
 
-          const formList = [];
-
-          if (requestedForms.debriefForm)
-            formList.push(requestedForms.debriefForm);
-          if (requestedForms.consentForm)
-            formList.push(requestedForms.consentForm);
+          const { forms } = requestedResources;
+          const formList = [forms.debriefForm, forms.consentForm].filter(
+            Boolean,
+          );
 
           userRepoFiles.requestedForms = formList;
-          userRepoFiles.requestedFonts = requestedFontList;
-          userRepoFiles.requestedTexts = requestedTextList;
-          userRepoFiles.requestedFolders = requestedFolderList;
-          userRepoFiles.requestedImages = requestedImageList;
-          userRepoFiles.requestedCode = requestedCodeList;
+          userRepoFiles.requestedFonts = requestedResources.fonts;
+          userRepoFiles.requestedTexts = requestedResources.texts;
+          userRepoFiles.requestedFolders = requestedResources.folders;
+          userRepoFiles.requestedSounds = requestedResources.sounds;
+          userRepoFiles.requestedImages = requestedResources.images;
+          userRepoFiles.requestedCode = requestedResources.code;
           userRepoFiles.requestedImpulseResponses =
-            requestedImpulseResponseList;
+            requestedResources.impulseResponses;
           userRepoFiles.requestedFrequencyResponses =
-            requestedFrequencyResponseList;
+            requestedResources.frequencyResponses;
           userRepoFiles.requestedTargetSoundLists =
-            requestedTargetSoundListList;
+            requestedResources.targetSoundLists;
           userRepoFiles.requestedPhrases = [
             ...new Set(
               [
-                requestedPhraseFileName,
-                compileStatus?.requestedNamedPhraseFile,
+                requestedResources.phraseFile,
+                requestedResources.namedPhraseFile,
               ].filter(Boolean),
             ),
           ];

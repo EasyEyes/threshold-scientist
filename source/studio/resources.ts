@@ -31,6 +31,7 @@ import {
   checkImpulseResponsePresence,
   checkPhraseFilePresence,
   checkSoundFolderPresence,
+  checkSoundBackgroundPresence,
   checkTextPresence,
 } from "../../threshold/preprocess/experimentFileChecks";
 import {
@@ -42,6 +43,7 @@ import {
 import {
   getCodeList,
   getFolderNames,
+  getSoundBackgroundValues,
   getFontNameListBySource,
   getFormNames,
   getFrequencyResponseList,
@@ -51,12 +53,15 @@ import {
   getReadingCorpusFoilsList,
   getTextList,
 } from "../../threshold/preprocess/utils";
+import { soundBackgroundResourceRequest } from "../../threshold/components/soundBackgroundRef";
+
 export type ResourceKind =
   | "font"
   | "form"
   | "text"
   | "phrases"
   | "image"
+  | "sound"
   | "impulse response"
   | "frequency response"
   | "sound folder"
@@ -71,22 +76,6 @@ export interface NeededResource {
   params: string[];
 }
 
-export const RESOURCE_TYPE_LABELS: Record<ResourceType, string> = {
-  fonts: "Fonts",
-  forms: "Forms",
-  texts: "Texts",
-  folders: "Folders",
-  images: "Images",
-  code: "Code",
-  impulseResponses: "Impulse responses",
-  frequencyResponses: "Frequency responses",
-  targetSoundLists: "Target sound lists",
-  phrases: "Phrases",
-};
-
-export const resourceTypeLabel = (type: ResourceType): string =>
-  RESOURCE_TYPE_LABELS[type] ?? type;
-
 /** Which EasyEyesResources folder each kind of needed file lives in. */
 export const RESOURCE_TYPE_OF_KIND: Record<ResourceKind, ResourceType> = {
   font: "fonts",
@@ -94,6 +83,7 @@ export const RESOURCE_TYPE_OF_KIND: Record<ResourceKind, ResourceType> = {
   text: "texts",
   phrases: "phrases",
   image: "images",
+  sound: "sounds",
   "impulse response": "impulseResponses",
   "frequency response": "frequencyResponses",
   "sound folder": "folders", // stored zipped: <name>.zip (see checkSoundFolderPresence)
@@ -282,6 +272,19 @@ export function checkResources(
           "frequency response files",
         ),
       );
+
+    // Loose background sounds and explicit sound archives.
+    const soundBackgroundValues = getSoundBackgroundValues(parsed);
+    for (const value of soundBackgroundValues) {
+      const { looseFile } = soundBackgroundResourceRequest(value);
+      if (looseFile) add("sound", looseFile, "soundBackground");
+    }
+    errors.push(
+      ...checkSoundBackgroundPresence(
+        soundBackgroundValues,
+        availability.sounds,
+      ),
+    );
 
     // Sound folders (stored as <name>.zip).
     const folders = getFolderNames(parsed);

@@ -28,8 +28,7 @@ import {
 } from "../../threshold/preprocess/constants";
 import { getBase64FileDataFromGitLab } from "../../threshold/preprocess/fileUtils";
 
-const SOUND_EXTENSIONS = ["wav"]; // the only sound format a study can use
-const CACHE_KEY = "easyeyes.folderKinds.v1";
+export const FOLDER_KINDS_CACHE_KEY = "easyeyes.folderKinds.v2";
 
 /** The kind to assume for a folder that has not been read. */
 export const UNKNOWN_KIND = "both";
@@ -47,7 +46,7 @@ export const kindOfFileNames = (fileNames) => {
     if (!name || name.startsWith(".")) continue;
     const extension = (/\.([A-Za-z0-9]+)$/.exec(name)?.[1] ?? "").toLowerCase();
     if (acceptableExtensions.images.includes(extension)) images = true;
-    else if (SOUND_EXTENSIONS.includes(extension)) sound = true;
+    else if (acceptableExtensions.sounds.includes(extension)) sound = true;
   }
   if (images && !sound) return "images";
   if (sound && !images) return "sound";
@@ -61,14 +60,19 @@ export const folderBelongsIn = (kind, category) =>
 const browserCache = {
   read() {
     try {
-      return JSON.parse(window.localStorage.getItem(CACHE_KEY)) ?? {};
+      return (
+        JSON.parse(window.localStorage.getItem(FOLDER_KINDS_CACHE_KEY)) ?? {}
+      );
     } catch {
       return {};
     }
   },
   write(kinds) {
     try {
-      window.localStorage.setItem(CACHE_KEY, JSON.stringify(kinds));
+      window.localStorage.setItem(
+        FOLDER_KINDS_CACHE_KEY,
+        JSON.stringify(kinds),
+      );
     } catch {
       // Storage full or blocked: the folders are simply read again next time.
     }

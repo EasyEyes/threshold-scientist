@@ -3,6 +3,7 @@ import { render } from "@testing-library/react";
 import Table from "../Table";
 import Swal from "sweetalert2";
 import { preprocessExperimentFile } from "../../threshold/preprocess/main";
+import { emptyRequestedResources } from "../../threshold/preprocess/compilationResult";
 import { loadGlossaryRows } from "../../threshold/parameters/glossaryLink";
 import {
   failedResourceCatalog,
@@ -13,6 +14,10 @@ import {
 // Row map for the glossary-link mock below. name → row; 0 = known parameter
 // with unknown row (whole-sheet link).
 const mockGlossaryRows = {};
+const finishPreprocess = (callback, user, { files = [], errors = [] } = {}) =>
+  callback(user, emptyRequestedResources(), files, errors, {
+    glossaryAuditVersionMismatch: false,
+  });
 const mockGlossaryUrl = (name) => {
   if (!(name in mockGlossaryRows)) return null;
   const row = mockGlossaryRows[name];
@@ -695,20 +700,7 @@ describe("Table.handleTable phrases", () => {
     getPhrasesVersion.mockReturnValue("2.0");
     preprocessExperimentFile.mockImplementationOnce(
       async (_f, user, _e, _r, _a, callback) => {
-        await callback(
-          user,
-          { debriefForm: null, consentForm: null },
-          [],
-          [],
-          [],
-          [],
-          [],
-          [],
-          [],
-          [],
-          [],
-          [],
-        );
+        await finishPreprocess(callback, user);
       },
     );
 
@@ -743,20 +735,7 @@ describe("Table.handleTable phrases", () => {
     pinPhrasesVersion.mockRejectedValue(new Error("pin failed"));
     preprocessExperimentFile.mockImplementationOnce(
       async (_f, user, _e, _r, _a, callback) => {
-        await callback(
-          user,
-          { debriefForm: null, consentForm: null },
-          [],
-          [],
-          [],
-          [],
-          [],
-          [],
-          [],
-          [],
-          [],
-          [],
-        );
+        await finishPreprocess(callback, user);
       },
     );
     const consoleError = jest
@@ -1107,20 +1086,7 @@ describe("Table.handleTable preamble — Studio-only optimization", () => {
   const compileSucceeds = () =>
     preprocessExperimentFile.mockImplementationOnce(
       async (_f, user, _e, _r, _a, callback) => {
-        await callback(
-          user,
-          { debriefForm: null, consentForm: null },
-          [],
-          [],
-          [],
-          [],
-          [],
-          [],
-          [],
-          [],
-          [],
-          [],
-        );
+        await finishPreprocess(callback, user);
       },
     );
   const signedIn = () =>
@@ -1250,16 +1216,8 @@ describe("Table.handleTable preamble — Studio-only optimization", () => {
     const placeholder = { close: jest.fn(), closed: false };
     preprocessExperimentFile.mockImplementationOnce(
       async (_f, user, _e, _r, _a, callback) => {
-        await callback(
-          user,
-          { debriefForm: null, consentForm: null },
-          [], // fonts
-          [], // texts
-          [], // folders
-          [], // images
-          [], // code
-          [], // files
-          [
+        await finishPreprocess(callback, user, {
+          errors: [
             {
               context: "preprocessor",
               kind: "error",
@@ -1267,10 +1225,7 @@ describe("Table.handleTable preamble — Studio-only optimization", () => {
               parameters: [],
             },
           ],
-          [],
-          [],
-          [],
-        );
+        });
       },
     );
 
@@ -1649,7 +1604,7 @@ describe("Error ordering", () => {
     fetchGlossaryData.mockResolvedValue(mockGlossaryData);
     preprocessExperimentFile.mockImplementation(async (...args) => {
       const callback = args[5];
-      callback({}, {}, [], [], [], [], [], [], errorList, [], [], [], "");
+      finishPreprocess(callback, {}, { errors: errorList });
     });
     const ref = React.createRef();
     const { container } = render(<Table ref={ref} {...makeProps()} />);
@@ -1731,27 +1686,19 @@ describe("Error ordering", () => {
       // The row fetch must be kicked off before the compile, in parallel.
       rowsLoadedWhenPreprocessRan = loadGlossaryRows.mock.calls.length > 0;
       const callback = args[5];
-      callback(
+      finishPreprocess(
+        callback,
         {},
-        {},
-        [],
-        [],
-        [],
-        [],
-        [],
-        [],
-        [
-          {
-            context: "preprocessor",
-            kind: "error",
-            name: "E",
-            parameters: ["font"],
-          },
-        ],
-        [],
-        [],
-        [],
-        "",
+        {
+          errors: [
+            {
+              context: "preprocessor",
+              kind: "error",
+              name: "E",
+              parameters: ["font"],
+            },
+          ],
+        },
       );
     });
     const ref = React.createRef();
@@ -1785,27 +1732,19 @@ describe("Error ordering", () => {
     loadGlossaryRows.mockReset();
     loadGlossaryRows.mockImplementation(() => new Promise(() => {}));
     preprocessExperimentFile.mockImplementation(async (...args) => {
-      args[5](
+      finishPreprocess(
+        args[5],
         {},
-        {},
-        [],
-        [],
-        [],
-        [],
-        [],
-        [],
-        [
-          {
-            context: "preprocessor",
-            kind: "error",
-            name: "E",
-            parameters: [],
-          },
-        ],
-        [],
-        [],
-        [],
-        "",
+        {
+          errors: [
+            {
+              context: "preprocessor",
+              kind: "error",
+              name: "E",
+              parameters: [],
+            },
+          ],
+        },
       );
     });
     const ref = React.createRef();
@@ -1945,21 +1884,7 @@ describe("Table Prolific access before dependent validation", () => {
           completionGroup: "group",
         });
         errors.push(...result.alerts);
-        await complete(
-          user,
-          {},
-          [],
-          [],
-          [],
-          [],
-          [],
-          [],
-          errors,
-          [],
-          [],
-          [],
-          "",
-        );
+        await finishPreprocess(complete, user, { errors });
       },
     );
     await act(async () => {

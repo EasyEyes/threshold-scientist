@@ -43,15 +43,11 @@ const namesOf = (listing) => (listing.kind === "ready" ? listing.names : []);
 
 export default class ResourceButton extends Component {
   render() {
-    const { name, onRetry, folderListing } = this.props;
-    // Sound: folders, impulse responses, frequency responses, target sound
-    // lists. Images: the images, then the folders. Anything else: one list.
+    const { name, onRetry } = this.props;
+    // Sound adds calibration and target-list spreadsheets to the shared
+    // scientist-facing Sounds listing. Every other button has one listing.
     const listings =
-      name === "sound"
-        ? this.props.listings
-        : folderListing
-        ? [this.props.listing, folderListing]
-        : [this.props.listing];
+      name === "sound" ? this.props.listings : [this.props.listing];
     const lists = listings.map(namesOf);
     const [
       resourceList,
@@ -91,8 +87,8 @@ export default class ResourceButton extends Component {
               : undefined;
           if (name === "sound") {
             // Four lists in one dialog. Their contents are not previewed.
-            // The first list is the folders; as before, it alone says so
-            // when it is empty, and the other three are simply empty.
+            // The first combines loose sounds and sound archives; the other
+            // three are calibration spreadsheets.
             openResourceDialog({
               title: "Sound Files",
               emptyText: "No sounds found",
@@ -121,10 +117,7 @@ export default class ResourceButton extends Component {
               ],
             });
           } else {
-            // Images are followed, in the same list, by the folders.
             const groups = [{ folder: name, files: resourceList }];
-            if (folderListing)
-              groups.push({ folder: "folders", files: secondaryResourceList });
             openResourceDialog({
               title: name.charAt(0).toUpperCase() + name.slice(1),
               emptyText: `No ${name} found :(`,

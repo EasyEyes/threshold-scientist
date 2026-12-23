@@ -14,8 +14,8 @@ import {
   paramsReferencing,
   userResourceStatus,
   RESOURCE_TYPE_OF_KIND,
-  resourceTypeLabel,
 } from "../studio/resources";
+import { resourceTypeLabel } from "../components/scientistResources";
 
 jest.setTimeout(60000);
 beforeAll(() => loadGlossaryForTests());
@@ -444,6 +444,42 @@ describe("checkResources: sound and image folders, responses", () => {
     expect(report.errors[0].message).toContain("mic.gainVFreq.xlsx");
   });
 
+  it("lists loose soundBackground files without inferring same-stem archives", () => {
+    const matrix = table(
+      row("block", "1"),
+      row("soundBackground", "siren.wav"),
+    );
+    const present = run(matrix, ready({ sounds: ["siren.wav"] }));
+    expect(byFile(present, "siren.wav")).toEqual({
+      kind: "sound",
+      filename: "siren.wav",
+      params: ["soundBackground"],
+    });
+    expect(present.errors).toEqual([]);
+    expect(errorNames(run(matrix, ready({ folders: ["siren.zip"] })))).toEqual([
+      "Sound file not found",
+    ]);
+    expect(
+      errorNames(
+        run(matrix, ready({ sounds: ["siren.wav"], folders: ["siren.zip"] })),
+      ),
+    ).toEqual([]);
+  });
+
+  it("keeps explicit soundBackground archives in the folder checks", () => {
+    const matrix = table(
+      row("block", "1"),
+      row("soundBackground", "cafe/noise.wav"),
+    );
+    const report = run(matrix, ready({ folders: ["cafe.zip"] }));
+    expect(byFile(report, "cafe.zip")).toEqual({
+      kind: "sound folder",
+      filename: "cafe.zip",
+      params: ["soundBackground"],
+    });
+    expect(report.errors).toEqual([]);
+  });
+
   it("a target sound folder alone is checked too", () => {
     const matrix = table(
       row("block", "1"),
@@ -550,6 +586,7 @@ describe("userResourceStatus", () => {
       text: "texts",
       phrases: "phrases",
       image: "images",
+      sound: "sounds",
       "impulse response": "impulseResponses",
       "frequency response": "frequencyResponses",
       "sound folder": "folders",
@@ -574,7 +611,7 @@ describe("userResourceStatus", () => {
     expect(resourceTypeLabel("fonts")).toBe("Fonts");
     expect(resourceTypeLabel("forms")).toBe("Forms");
     expect(resourceTypeLabel("texts")).toBe("Texts");
-    expect(resourceTypeLabel("folders")).toBe("Folders");
+    expect(resourceTypeLabel("sounds")).toBe("Sounds");
     expect(resourceTypeLabel("images")).toBe("Images");
     expect(resourceTypeLabel("code")).toBe("Code");
     expect(resourceTypeLabel("impulseResponses")).toBe("Impulse responses");

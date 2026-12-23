@@ -2,8 +2,9 @@
 // screen. A folder of images is counted under Images, a folder of sounds
 // under Sound, and a folder not yet read under both.
 import React from "react";
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import ResourceButtons from "../ResourceButtons";
+import Swal from "sweetalert2";
 import { loadFolderKinds } from "../components/folderKinds";
 
 jest.mock("sweetalert2", () => ({ fire: jest.fn() }));
@@ -24,6 +25,7 @@ const catalog = (overrides = {}) => ({
     forms: ready([]),
     texts: ready([]),
     folders: ready(["faces.zip", "speech.zip"]),
+    sounds: ready([]),
     images: ready(["logo.png"]),
     code: ready([]),
     impulseResponses: ready(["room.gainVTime.csv"]),
@@ -91,6 +93,28 @@ describe("ResourceButtons", () => {
     // 1 image + faces.zip; speech.zip + 1 impulse response.
     expect(labels(container)).toContain("2 images");
     expect(labels(container)).toContain("2 sound files");
+  });
+
+  it("counts loose sounds together with sound folders", async () => {
+    const sorting = startSorting();
+    const { container } = render(
+      <ResourceButtons
+        resourceCatalog={catalog({ sounds: ready(["siren.wav"]) })}
+        user={{ id: 1 }}
+      />,
+    );
+    act(() => sorting.report("faces.zip", "images"));
+    act(() => sorting.report("speech.zip", "sound"));
+    await act(async () => sorting.finish());
+    // siren.wav + speech.zip + one impulse response.
+    expect(labels(container)).toContain("3 sound files");
+    const button = Array.from(container.querySelectorAll("button")).find(
+      (candidate) => candidate.textContent === "3 sound files",
+    );
+    fireEvent.click(button);
+    const { html } = Swal.fire.mock.calls.at(-1)[0];
+    expect(html).toContain("siren.wav");
+    expect(html).toContain("speech.zip");
   });
 
   it("keeps a folder that holds both kinds, or could not be read, under both", async () => {

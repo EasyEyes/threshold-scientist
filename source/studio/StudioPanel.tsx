@@ -41,6 +41,7 @@ import {
   registerPreviewWorker,
 } from "./preview";
 import { warmHostedRuntime } from "../../threshold/preprocess/hostedRuntime";
+import { useScientistResources } from "../components/useScientistResources";
 import { AssistantPanel } from "./assistant/AssistantPanel";
 import {
   valueIndexToLetter,
@@ -90,6 +91,8 @@ interface Props {
   fetchUserPhraseFile?: (name: string) => Promise<File | null>;
   /** EasyEyesResources listing states, shared with the Compiler tab. */
   resourceCatalog: ResourceCatalog;
+  /** Signed-in account used to classify sound and image archives. */
+  user?: any;
   onRetryResources?: () => void;
   signedIn: boolean;
   /**
@@ -115,6 +118,7 @@ export default function StudioPanel({
   onDownloadSource,
   fetchUserPhraseFile,
   resourceCatalog,
+  user,
   onRetryResources,
   signedIn,
   pastExperiments = null,
@@ -153,6 +157,10 @@ export default function StudioPanel({
   const [previewing, setPreviewing] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { folderKinds, sorting: resourcesSorting } = useScientistResources(
+    resourceCatalog,
+    user,
+  );
 
   // Have the preview's service worker active, and the hosted runtime (the
   // published npm version on jsDelivr, its integrity hashes and the small
@@ -430,6 +438,8 @@ export default function StudioPanel({
     phrase,
     namedPhrase,
     resourceCatalog,
+    folderKinds,
+    resourcesSorting,
     files,
     signedIn,
     focus,
@@ -440,6 +450,8 @@ export default function StudioPanel({
     phrase,
     namedPhrase,
     resourceCatalog,
+    folderKinds,
+    resourcesSorting,
     files,
     signedIn,
     focus,
@@ -451,6 +463,8 @@ export default function StudioPanel({
       name: s.name,
       signedIn: s.signedIn,
       resourceCatalog: s.resourceCatalog,
+      folderKinds: s.folderKinds,
+      resourcesSorting: s.resourcesSorting,
       droppedFileNames: s.files.map((f) => f.name),
       focus: s.focus,
       check: (t) => {
@@ -781,6 +795,7 @@ export default function StudioPanel({
               phrase={phrase}
               files={files}
               resourceCatalog={resourceCatalog}
+              folderKinds={folderKinds}
               onRetryResources={onRetryResources}
               signedIn={signedIn}
               onBrowseExisting={() => setExistingOpen(true)}
@@ -813,6 +828,7 @@ export default function StudioPanel({
         {existingOpen && (
           <ExistingFilesModal
             resourceCatalog={resourceCatalog}
+            folderKinds={folderKinds}
             onRetry={onRetryResources}
             needed={needed}
             onClose={() => setExistingOpen(false)}

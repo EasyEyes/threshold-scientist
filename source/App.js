@@ -1450,6 +1450,7 @@ export default class App extends Component {
                 onDownloadSource={this.downloadSourceFromStudio}
                 fetchUserPhraseFile={this.fetchStudioPhraseFile}
                 resourceCatalog={resourceCatalog}
+                user={user}
                 onRetryResources={this.functions.handleRetryResources}
                 signedIn={Boolean(accessToken)}
                 pastExperiments={this.studioPastExperiments()}

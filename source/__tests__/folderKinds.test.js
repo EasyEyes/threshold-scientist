@@ -3,6 +3,7 @@
 // list it under Images or under Sound.
 import {
   classifyFolders,
+  FOLDER_KINDS_CACHE_KEY,
   folderBelongsIn,
   kindOfFileNames,
 } from "../components/folderKinds";
@@ -23,10 +24,15 @@ const memoryCache = (initial = {}) => {
 };
 
 describe("kindOfFileNames", () => {
+  it("invalidates classifications cached before AAC archives were recognized", () => {
+    expect(FOLDER_KINDS_CACHE_KEY).toBe("easyeyes.folderKinds.v2");
+  });
+
   it.each([
     [["a.png", "b.jpg"], "images"],
     [["faces/anna.JPEG", "faces/ben.svg"], "images"],
     [["Ready.hi.wav", "words/One.lo.wav"], "sound"],
+    [["Ready.hi.aac"], "sound"],
     [["a.png", "b.wav"], "both"],
     [["readme.txt"], "both"],
     [[], "both"],

@@ -86,6 +86,7 @@ const emptyRepo = () => ({
   forms: ready([]),
   texts: ready([]),
   folders: ready([]),
+  sounds: ready([]),
   images: ready([]),
   code: ready([]),
   impulseResponses: ready([]),
@@ -118,14 +119,16 @@ describe("collectResourceTokens", () => {
     expect(tokens.has("font")).toBe(false);
     expect(tokens.has("")).toBe(false);
   });
-  it("matches soundBackground WAVs to their same-named zip folders", () => {
+  it("keeps loose soundBackground files distinct from same-stem archives", () => {
     const tokens = collectResourceTokens([
       ["soundBackground", "", "Air raid siren.wav", "Silence.wav"],
       ["soundBackground", "", "cafe.zip/noise.wav"],
     ]);
-    expect(isResourceReferenced(tokens, "Air raid siren.zip")).toBe(true);
-    expect(isResourceReferenced(tokens, "Silence.zip")).toBe(true);
+    expect(isResourceReferenced(tokens, "Air raid siren.wav")).toBe(true);
+    expect(isResourceReferenced(tokens, "Silence.wav")).toBe(true);
     expect(isResourceReferenced(tokens, "cafe.zip")).toBe(true);
+    expect(isResourceReferenced(tokens, "Air raid siren.zip")).toBe(false);
+    expect(isResourceReferenced(tokens, "Silence.zip")).toBe(false);
   });
 });
 
@@ -202,10 +205,10 @@ describe("exportStudyBeforeCompiling", () => {
     expect(Swal.close).toHaveBeenCalled();
   });
 
-  it("bundles zip folders needed by soundBackground bare filenames", async () => {
+  it("bundles loose sounds needed by soundBackground bare filenames", async () => {
     getCommonResourcesNames.mockResolvedValue({
       ...emptyRepo(),
-      folders: ready(["Air raid siren.zip", "Silence.zip", "Unused.zip"]),
+      sounds: ready(["Air raid siren.wav", "Silence.wav", "Unused.wav"]),
     });
     getBase64FileDataFromGitLab.mockImplementation(async (repoId, path) =>
       Buffer.from(`binary of ${path}`).toString("base64"),
@@ -223,10 +226,23 @@ describe("exportStudyBeforeCompiling", () => {
     expect(errors).toEqual([]);
     const { zip } = await savedZip();
     expect(Object.keys(zip.files).sort()).toEqual([
-      "Air raid siren.zip",
-      "Silence.zip",
+      "Air raid siren.wav",
+      "Silence.wav",
       "myStudy.csv",
     ]);
+  });
+
+  it("does not bundle a same-stem legacy ZIP for a bare loose reference", async () => {
+    getCommonResourcesNames.mockResolvedValue({
+      ...emptyRepo(),
+      folders: ready(["siren.zip"]),
+    });
+    const errors = await exportStudyBeforeCompiling(user, [
+      new File(["_about,legacy\nsoundBackground,,siren.wav\n"], "myStudy.csv"),
+    ]);
+    expect(errors).toEqual([]);
+    const { zip } = await savedZip();
+    expect(Object.keys(zip.files).sort()).toEqual(["myStudy.csv"]);
   });
 
   it("bundles files selected alongside the spreadsheet verbatim", async () => {

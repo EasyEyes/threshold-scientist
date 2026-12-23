@@ -18,12 +18,13 @@ import Papa from "papaparse";
 import type { GlossaryEntry } from "../../components/types";
 import type { Alert } from "../validation";
 import type { NeededResource } from "../resources";
-import { RESOURCE_TYPE_LABELS, userResourceStatus } from "../resources";
+import { userResourceStatus } from "../resources";
 import {
-  resourceListingFor,
-  type ResourceCatalog,
-} from "../../../threshold/preprocess/resourceCatalog";
-import { resourcesFileTypes } from "../../../threshold/preprocess/constants";
+  scientistResourceListings,
+  scientistResourceTypes,
+  type FolderKinds,
+} from "../../components/scientistResources";
+import type { ResourceCatalog } from "../../../threshold/preprocess/resourceCatalog";
 import { resolveEntry, suggestibleEntries } from "../glossary";
 import { categoryOf } from "../categories";
 import { EXAMPLES } from "../examples";
@@ -68,6 +69,10 @@ export interface AssistantContext {
   name: string;
   signedIn: boolean;
   resourceCatalog: ResourceCatalog;
+  /** ZIP classifications shared with the scientist-facing resource catalog. */
+  folderKinds?: FolderKinds;
+  /** True until the current archive classifications have settled. */
+  resourcesSorting?: boolean;
   /** Names of the files dropped in the Studio this session. */
   droppedFileNames: string[];
   /**
@@ -321,14 +326,14 @@ const TOOL_DEFINITIONS = [
   {
     name: "list_resources",
     description:
-      "The files the scientist has in EasyEyesResources (fonts, forms, texts, phrases, images, folders, code, …) plus files dropped in the Studio. Resource parameters (font with fontSource file, _consentForm, readingCorpus, …) may only name files from this list; if the file you need is not here, ask_user which to use or whether to switch (e.g. fontSource google).",
+      "The files the scientist has in EasyEyesResources (fonts, forms, texts, phrases, images and sounds—each including loose files and archives—code, …) plus files dropped in the Studio. Resource parameters (font with fontSource file, _consentForm, readingCorpus, soundBackground, …) may only name files from this list; if the file you need is not here, ask_user which to use or whether to switch (e.g. fontSource google).",
     input_schema: {
       type: "object",
       properties: {
         kind: {
           type: "string",
           description:
-            "Optional folder: fonts, forms, texts, phrases, images, folders, code, impulseResponses, frequencyResponses, targetSoundLists.",
+            "Optional resource list: fonts, forms, texts, phrases, images, sounds (loose files and sound archives), code, impulseResponses, frequencyResponses, targetSoundLists.",
         },
       },
     },
@@ -1101,17 +1106,23 @@ export function runTool(
             ". Ask the scientist which files they have, or choose options that need no file (e.g. fontSource google).",
           activity: "Listed resources (signed out)",
         };
-      const folders = resourcesFileTypes.filter((f) => !kind || f === kind);
-      if (!folders.length)
+      const types = scientistResourceTypes.filter((f) => !kind || f === kind);
+      if (!types.length)
         return {
-          result: `Unknown folder "${kind}". Folders: ${Object.keys(
-            RESOURCE_TYPE_LABELS,
-          ).join(", ")}.`,
+          result: `Unknown resource list "${kind}". Resource lists: ${scientistResourceTypes.join(
+            ", ",
+          )}.`,
           isError: true,
-          activity: "Listed resources — unknown folder",
+          activity: "Listed resources — unknown resource list",
         };
-      const lines = folders.map((f) => {
-        const listing = resourceListingFor(ctx.resourceCatalog, f);
+      const listings = scientistResourceListings(
+        ctx.resourceCatalog,
+        ctx.folderKinds,
+      );
+      const lines = types.map((f) => {
+        if (ctx.resourcesSorting && (f === "sounds" || f === "images"))
+          return `${f}: unavailable (classifying sound and image archives)`;
+        const listing = listings[f];
         if (listing.kind === "failed")
           return `${f}: unavailable (retry loading EasyEyesResources)`;
         if (listing.kind === "loading" || listing.kind === "idle")

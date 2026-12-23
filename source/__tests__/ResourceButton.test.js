@@ -87,12 +87,14 @@ describe("ResourceButton", () => {
     expect(html).not.toMatch(/folder/i);
   });
 
-  it("lists the folders under Images too, and counts them", () => {
+  it("lists loose and archived images in one Images list", () => {
     const { getByRole } = render(
       <ResourceButton
         name="images"
-        listing={{ kind: "ready", names: ["face.png"] }}
-        folderListing={{ kind: "ready", names: ["faces.zip", "speech.zip"] }}
+        listing={{
+          kind: "ready",
+          names: ["face.png", "faces.zip", "speech.zip"],
+        }}
         onRetry={jest.fn()}
       />,
     );
@@ -105,12 +107,11 @@ describe("ResourceButton", () => {
     expect(html).toContain("speech.zip");
   });
 
-  it("says there are no images only when there are no folders either", () => {
+  it("says there are no images when the unified list is empty", () => {
     const { getByRole } = render(
       <ResourceButton
         name="images"
         listing={{ kind: "ready", names: [] }}
-        folderListing={{ kind: "ready", names: [] }}
         onRetry={jest.fn()}
       />,
     );
@@ -119,13 +120,12 @@ describe("ResourceButton", () => {
     expect(Swal.fire.mock.calls[0][0].html).toContain("No images found :(");
   });
 
-  it("offers retry for images when the folders could not be loaded", () => {
+  it("offers retry when the unified Images listing could not be loaded", () => {
     const onRetry = jest.fn();
     const { getByRole } = render(
       <ResourceButton
         name="images"
-        listing={{ kind: "ready", names: ["face.png"] }}
-        folderListing={{ kind: "failed", error: new Error("403") }}
+        listing={{ kind: "failed", error: new Error("403") }}
         onRetry={onRetry}
       />,
     );

@@ -87,6 +87,20 @@ describe("Studio alerts", () => {
     expect(container.querySelector(".error-card")).toBeNull();
   });
 
+  it("reports archive failures through the unified stimulus categories", () => {
+    const listings = readyResourceListings();
+    listings.folders = { kind: "failed", error: new Error("403") };
+    const { container } = render(
+      <ResourcePanel
+        {...resourceProps}
+        resourceCatalog={settledResourceCatalog(listings)}
+      />,
+    );
+
+    expect(container).toHaveTextContent("Couldn’t load Sounds, Images");
+    expect(container).not.toHaveTextContent("Sound/image archives");
+  });
+
   it("marks failed resource listings unverified and offers retry", () => {
     const onRetryResources = jest.fn();
     const { container, getByRole } = render(

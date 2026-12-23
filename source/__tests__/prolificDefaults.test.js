@@ -66,9 +66,9 @@ async function compileAndReopen(rows, user = { currentExperiment: {} }) {
     "defaults.csv",
   );
   expect(callback).toHaveBeenCalledTimes(1);
-  const alerts = callback.mock.calls[0][8];
+  const [, , files, alerts] = callback.mock.calls[0];
   expect(alerts.filter(({ kind }) => kind === "error")).toEqual([]);
-  expect(callback.mock.calls[0][7].length).toBeGreaterThan(0);
+  expect(files.length).toBeGreaterThan(0);
   return JSON.parse(
     JSON.stringify(createProlificStudyConfig(user.currentExperiment)),
   );

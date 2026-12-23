@@ -1,11 +1,12 @@
 import React, { useRef, useState } from "react";
+import { userResourceStatus, type NeededResource } from "../resources";
 import {
   resourceTypeLabel,
-  userResourceStatus,
-  type NeededResource,
-} from "../resources";
+  scientistResourceListings,
+  scientistResourceTypes,
+  type FolderKinds,
+} from "../../components/scientistResources";
 import {
-  failedResourceTypes,
   resourceCatalogHasSettled,
   type ResourceCatalog,
 } from "../../../threshold/preprocess/resourceCatalog";
@@ -25,6 +26,7 @@ interface Props {
   files: File[];
   /** EasyEyesResources listing states (idle when signed out). */
   resourceCatalog: ResourceCatalog;
+  folderKinds?: FolderKinds;
   onRetryResources?: () => void;
   signedIn: boolean;
   onAddFiles: (files: File[]) => void;
@@ -46,6 +48,7 @@ export function ResourcePanel({
   phrase,
   files,
   resourceCatalog,
+  folderKinds = {},
   onRetryResources,
   signedIn,
   onAddFiles,
@@ -59,7 +62,13 @@ export function ResourcePanel({
   const extras = files.filter((f) => !referenced.has(f.name));
   const checkingRemote =
     signedIn && !resourceCatalogHasSettled(resourceCatalog);
-  const unavailableTypes = failedResourceTypes(resourceCatalog);
+  const resourceListings = scientistResourceListings(
+    resourceCatalog,
+    folderKinds,
+  );
+  const unavailableTypes = scientistResourceTypes.filter(
+    (type) => resourceListings[type].kind === "failed",
+  );
   const statusOf = (n: NeededResource) =>
     userResourceStatus(n, resourceCatalog, localNames);
   const missingCount = needed.filter((n) => statusOf(n) === "missing").length;
