@@ -545,20 +545,24 @@ site's Functions-scoped variables lean.
 
 ## 10. UI (`assistant/AssistantPanel.tsx`, `assistant.css`)
 
-- **Trigger.** An "Assistant" button with a spark at the right end of the
-  Studio's title row. `AssistantPanel` owns it and portals it into the slot
-  `StudioPanel` passes as `triggerSlot` (`.studio-head-actions`), so the
-  open state and the busy state stay in one component. It is a toggle:
-  tinted while the pane is open, and it closes the pane too (as do the × in
-  the pane's header and Escape). While a turn runs the spark is a small
-  spinner. Nothing floats over the grid. The title row is pinned
-  (`position: sticky`, `--studio-head-h` in `styles.css`), so the button is
-  in reach wherever the page is scrolled. A teaching callout under the
-  button (`NUDGE_ENABLED`) is built but off.
+- **Trigger.** An "Assistant" button at the right end of the Studio's title
+  row: the EasyEyes eye (`EasyEyesLogo`) with a spark at its corner.
+  `AssistantPanel` owns it and portals it into the slot `StudioPanel` passes
+  as `triggerSlot` (`.studio-head-actions`), so the open state and the busy
+  state stay in one component. It is a toggle: green glass while the pane is
+  open (the `--asst-glass*` tokens, which the pane's header shares so the two
+  read as one piece), and it closes the pane too (as do the × in the pane's
+  header and Escape). While a turn runs the spark is a small spinner. Nothing
+  floats over the grid. The title row is pinned (`position: sticky`,
+  `--studio-head-h` in `styles.css`), so the button is in reach wherever the
+  page is scrolled. A teaching callout under the button (`NUDGE_ENABLED`) is
+  built but off.
 - **Pane.** A side pane along the right edge, width draggable. It starts
-  under the title row rather than at the top of the window, so the site's
-  menu and the button stay clear: its top edge (`--asst-top`) follows that
-  row's bottom edge as the page scrolls.
+  under the Studio's toolbar rather than at the top of the window, so the
+  site's menu, the button and the toolbar's buttons (Compile, Run locally,
+  the exports) stay clear: its top edge (`--asst-top`) follows the toolbar's
+  bottom edge as the page scrolls, up as far as the pinned title row. On a
+  short window it keeps `PANE_MIN_HEIGHT` and overlaps the toolbar instead.
   Header with title; a focus strip showing the last grid click (row, or
   `Column D · fontName` with its value); the conversation; three example
   prompts for a new scientist, ordered short → detailed; the composer.

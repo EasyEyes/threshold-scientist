@@ -1,7 +1,7 @@
 /**
  * The assistant's pane: an "Assistant" button in the Studio's title row
- * opens a side pane along the right edge, from under that row to the bottom
- * of the window. The button is a toggle, so it closes the pane too (as do
+ * (the EasyEyes eye with a spark) opens a side pane along the right edge, from under the Studio's toolbar
+ * to the bottom of the window. The button is a toggle, so it closes the pane too (as do
  * the × in the pane's header and Escape). Native to the Studio — same type
  * and tokens as the rest of the panel (assistant.css).
  *
@@ -67,12 +67,16 @@ const STUDIO_MIN_VISIBLE = 240;
 const WIDTH_KEY = "easyeyes-studio-assistant-width";
 
 /**
- * Where the pane's top edge sits: this far under the Studio's title row, so
- * the site's menu and the assistant's own button in that row stay in reach,
- * and never closer than the inset to the top of the window.
+ * Where the pane's top edge sits: this far under the Studio's toolbar (or,
+ * once that has scrolled away, under the pinned title row), so the site's
+ * menu, the assistant's own button and the toolbar's buttons — Compile, Run
+ * locally, the exports — all stay in reach. Never closer than the inset to
+ * the top of the window, and on a short window the pane keeps a usable
+ * height even if that means overlapping the toolbar.
  */
 const PANE_GAP = 8;
 const PANE_INSET = 12;
+const PANE_MIN_HEIGHT = 420;
 /** The pane's id, for the button's aria-controls. */
 const PANE_ID = "easyeyes-studio-assistant-pane";
 
@@ -114,16 +118,15 @@ interface Props extends AssistantHost {
 
 /**
  * Three example requests, shown in full above the composer until the first
- * message. Most new users try these, so each is a complete study that the
- * builder produces in one round, compile-clean: a bare one-liner (the
- * recipe's standard layout), a low-contrast acuity study on a
- * color-managed display, and a fully specified multi-block crowding study
- * with a questionnaire.
+ * message. Most new users try these, so each asks for a complete study, and
+ * each fits in two lines of the pane at its default width: a bare one-liner
+ * (the recipe's standard layout), a low-contrast acuity study, and a
+ * crowding study with its eccentricities, sides and trial count spelled out.
  */
 const SUGGESTIONS: string[] = [
-  "Can you set up a crowding experiment in the periphery?",
-  "I'd like to measure letter acuity at low contrast on a high-precision display: three contrasts, at the fovea and 5 deg right, and ask afterwards whether the faintest letters were visible.",
-  "Could you build a Sloan letter crowding study with radial flankers at 5 and 10 deg, left and right, plus a tangential condition at 10 deg right? 35 trials each, one block per side. Ask age, glasses and dominant eye first, and calibrate screen size and track viewing distance with the webcam.",
+  "Set up a crowding experiment in the periphery.",
+  "Measure letter acuity at three low contrasts, at the fovea and 5 deg right.",
+  "Build a Sloan letter crowding study at 5 and 10 deg, left and right, 35 trials each.",
 ];
 
 /** Empty-state mark: a spreadsheet with the EasyEyes eye on a badge. */
@@ -163,22 +166,21 @@ function HeroMark() {
   );
 }
 
-/** The button's icon: a spark, the usual sign for an assistant. */
+/**
+ * The small spark at the corner of the button's eye: the usual sign for an
+ * assistant, next to the EasyEyes mark.
+ */
 function SparkIcon() {
   return (
     <svg
-      viewBox="0 0 16 16"
-      width="16"
-      height="16"
+      viewBox="0 0 10 10"
+      width="9"
+      height="9"
       aria-hidden="true"
       focusable="false"
     >
       <path
-        d="M7 1.6c.6 3.3 2.1 4.8 5.4 5.4C9.1 7.6 7.6 9.1 7 12.4 6.4 9.1 4.9 7.6 1.6 7 4.9 6.4 6.4 4.9 7 1.6z"
-        fill="currentColor"
-      />
-      <path
-        d="M12.6 10.2c.25 1.35.85 1.95 2.2 2.2-1.35.25-1.95.85-2.2 2.2-.25-1.35-.85-1.95-2.2-2.2 1.35-.25 1.95-.85 2.2-2.2z"
+        d="M5 .4c.5 2.7 1.9 4.1 4.6 4.6C6.9 5.5 5.5 6.9 5 9.6 4.5 6.9 3.1 5.5.4 5 3.1 4.5 4.5 3.1 5 .4z"
         fill="currentColor"
       />
     </svg>
@@ -1003,9 +1005,10 @@ export function AssistantPanel({
     window.addEventListener("pointercancel", stop);
   };
 
-  // The pane starts under the Studio's title row (which holds the button
-  // and stays pinned): its top follows that row's bottom edge as the page
-  // scrolls. Without a title row it starts at the top of the Studio.
+  // The pane starts under the Studio's toolbar, so its buttons stay in
+  // reach; as the page scrolls the toolbar away, the pane's top follows it
+  // up as far as the title row (which holds the button and stays pinned).
+  // Without either it starts at the top of the Studio.
   const rootRef = useRef<HTMLDivElement>(null);
   const [paneTop, setPaneTop] = useState(PANE_INSET);
   useLayoutEffect(() => {
@@ -1013,13 +1016,21 @@ export function AssistantPanel({
     const studio = rootRef.current?.closest(".ee-studio");
     if (!studio) return;
     const head = studio.querySelector(".studio-head");
+    const toolbar = studio.querySelector(".toolbar");
     let frame = 0;
     const measure = () => {
       frame = 0;
-      const edge = head
-        ? head.getBoundingClientRect().bottom
-        : studio.getBoundingClientRect().top;
-      setPaneTop(Math.max(PANE_INSET, Math.round(edge) + PANE_GAP));
+      const bottom = (el: Element | null) =>
+        el ? el.getBoundingClientRect().bottom : -Infinity;
+      const edge =
+        head || toolbar
+          ? Math.max(bottom(head), bottom(toolbar))
+          : studio.getBoundingClientRect().top;
+      // On a short window, rise over the toolbar rather than shrink away.
+      const lowest = window.innerHeight - PANE_INSET - PANE_MIN_HEIGHT;
+      setPaneTop(
+        Math.max(PANE_INSET, Math.min(Math.round(edge) + PANE_GAP, lowest)),
+      );
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(measure);
@@ -1136,11 +1147,16 @@ export function AssistantPanel({
               aria-controls={PANE_ID}
               aria-label="EasyEyes Assistant"
             >
+              {/* The EasyEyes eye, with a spark at its corner that turns
+                  into a spinner while the assistant works. */}
               <span className="asst-trigger-icon">
+                <EasyEyesLogo size={24} />
                 {busy ? (
                   <span className="asst-trigger-spinner" />
                 ) : (
-                  <SparkIcon />
+                  <span className="asst-trigger-spark">
+                    <SparkIcon />
+                  </span>
                 )}
               </span>
               Assistant

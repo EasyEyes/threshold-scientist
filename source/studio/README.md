@@ -264,7 +264,8 @@ first line of `prompt.ts` `INSTRUCTIONS`, so renaming is a three-place edit.
 
 An "Assistant" button at the right end of the Studio's title row (which
 stays pinned as the page scrolls) opens a chat pane along the right edge,
-from under that row to the bottom of the window; the same button closes it.
+from under the Studio's toolbar to the bottom of the window; the same button
+closes it.
 A teaching callout under the button (speech bubble
 "New — describe your study in plain English…" plus two bounces of the
 button) is built but switched off: `NUDGE_ENABLED` in `AssistantPanel.tsx`;

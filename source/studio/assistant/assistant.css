@@ -10,13 +10,25 @@
   --asst-soft-bg: #f5f7f6;
   --asst-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --asst-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* The assistant's glass: a pale green pane with a soft sheen along its top
+     edge. The open button and the pane's header share it, so the two read
+     as one piece. */
+  --asst-glass: rgba(223, 241, 232, 0.78);
+  --asst-glass-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.7),
+    rgba(255, 255, 255, 0) 70%
+  );
+  --asst-glass-edge: rgba(1, 146, 103, 0.34);
+  --asst-glass-rule: rgba(1, 146, 103, 0.16);
 }
 
 /* ---------- trigger ---------- */
 
 /* The button sits at the right end of the Studio's title row (AssistantPanel
-   portals it into .studio-head-actions): a labelled pill with a spark. It is
-   a toggle — tinted while the pane is open — and nothing floats over the
+   portals it into .studio-head-actions): a labelled pill with the EasyEyes
+   eye and a spark at its corner. It is a toggle — green glass while the pane
+   is open, the same glass as the pane's header — and nothing floats over the
    grid. While the assistant works, the spark gives way to a small spinner. */
 .ee-studio .asst-trigger-wrap {
   position: relative;
@@ -26,9 +38,9 @@
 .ee-studio .asst-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   height: 30px;
-  padding: 0 13px 0 10px;
+  padding: 0 13px 0 8px;
   border: 1px solid #cfe5db;
   border-radius: 999px;
   background: #fff;
@@ -52,8 +64,17 @@
 }
 
 .ee-studio .asst-trigger.open {
-  background: #dff1e8;
-  border-color: var(--green);
+  background: var(--asst-glass-sheen), var(--asst-glass);
+  border-color: var(--asst-glass-edge);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 1px 3px rgba(1, 146, 103, 0.14);
+}
+
+.ee-studio .asst-trigger.open:focus-visible {
+  box-shadow:
+    0 0 0 2px #fff,
+    0 0 0 4px var(--green);
 }
 
 .ee-studio .asst-trigger:focus-visible {
@@ -63,29 +84,39 @@
     0 0 0 4px var(--green);
 }
 
+/* The eye fills the icon box; the spark (or the spinner) sits on its upper
+   right corner, past the lashes. */
 .ee-studio .asst-trigger-icon {
+  position: relative;
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--green);
 }
 
 .ee-studio .asst-trigger-icon svg {
   display: block;
 }
 
+.ee-studio .asst-trigger-spark,
+.ee-studio .asst-trigger-spinner {
+  position: absolute;
+  top: -1px;
+  right: -4px;
+}
+
 /* The page gives every element its own text colour, so the spark is told to
-   take the icon's green. */
-.ee-studio .asst-trigger-icon * {
-  color: inherit;
+   take its own green. */
+.ee-studio .asst-trigger-spark,
+.ee-studio .asst-trigger-spark * {
+  color: var(--green);
 }
 
 .ee-studio .asst-trigger-spinner {
-  width: 12px;
-  height: 12px;
+  width: 9px;
+  height: 9px;
   box-sizing: border-box;
   border-radius: 50%;
   border: 1.5px solid var(--green);
@@ -279,13 +310,24 @@
 
 /* header */
 
+/* The same green glass as the open button in the title row, so the button
+   and the pane it opened read as one piece. */
 .ee-studio .asst-head {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 14px 12px 12px 18px;
-  background: #fff;
-  border-bottom: 1px solid #ececec;
+  padding: 13px 12px 12px 18px;
+  background: var(--asst-glass-sheen), var(--asst-glass);
+  border-bottom: 1px solid var(--asst-glass-rule);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+}
+
+/* On the glass, the header's buttons light up white rather than grey. */
+.ee-studio .asst-head .asst-icon:hover:not(:disabled),
+.ee-studio .asst-head .asst-text-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.7);
 }
 
 /* A small live dot: breathes slowly at rest and sends out a faint ring;
@@ -1772,6 +1814,14 @@
 }
 
 /* ---------- small screens ---------- */
+
+/* A short window leaves the pane little room under the toolbar: drop the
+   empty state's drawing so its title and text still fit above the examples. */
+@media (max-height: 820px) {
+  .ee-studio .asst-hero-mark {
+    display: none;
+  }
+}
 
 @media (max-width: 520px) {
   .ee-studio .asst-drawer {
