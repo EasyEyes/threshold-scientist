@@ -1650,6 +1650,54 @@ describe("Prolific Integration - New Parameters", () => {
     );
   });
 
+  describe("reward in cents", () => {
+    const createDraft = () =>
+      prolificCreateDraft(
+        mockUser,
+        mockInternalName,
+        mockCompletionCode,
+        mockIncompatibleCode,
+        mockAbortedCode,
+        mockToken,
+      );
+
+    it.each([
+      ["2.30", "0", "30", 230],
+      ["4.10", "0", "30", 410],
+      ["0", "12", "41", 820],
+      ["19.99", "0", "30", 1999],
+    ])(
+      "converts _online2Pay %s plus %s per hour for %s minutes to %i cents",
+      async (pay, payPerHour, minutes, cents) => {
+        Object.assign(mockUser.currentExperiment, {
+          _online2Pay: pay,
+          _online2PayPerHour: payPerHour,
+          _participantDurationMinutes: minutes,
+        });
+        await createDraft();
+        expect(getDraftRequestBody().reward).toBe(cents);
+      },
+    );
+
+    it("allows a $2.29 screen-out payment for a $2.30 study reward", async () => {
+      Object.assign(mockUser.currentExperiment, {
+        _online2Pay: "2.30",
+        _online2PayPerHour: "0",
+        _prolific3IncompatibilityReturn: "screenOut",
+        _prolific3IncompatibilityPayment: "2.29",
+      });
+      await createDraft();
+      const body = getDraftRequestBody();
+      expect(body.reward).toBe(230);
+      const incompatibleEntry = body.completion_codes.find(
+        (entry) => entry.code === mockIncompatibleCode,
+      );
+      expect(incompatibleEntry.actions[0]).toMatchObject({
+        fixed_screen_out_reward: 229,
+      });
+    });
+  });
+
   describe("glossaryData fallback defaults", () => {
     it("uses glossaryData title default when titleOfStudy is empty", async () => {
       mockUser.currentExperiment.titleOfStudy = "";

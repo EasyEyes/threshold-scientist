@@ -431,8 +431,11 @@ export const prolificCreateDraft = async (
     parseFloat(prolificConfig._participantDurationMinutes / 60) || 0;
   const pay = parseFloat(prolificConfig._online2Pay) || 0;
   const payPerHour = parseFloat(prolificConfig._online2PayPerHour) || 0;
-  const reward = parseInt(
-    parseFloat((pay + payPerHour * hours).toFixed(2) * 100),
+  // Round to whole cents first, then use Math.round: multiplying the
+  // two-decimal string by 100 can land just below the integer (e.g.
+  // "2.30" * 100 === 229.99999999999997), which parseInt would truncate.
+  const reward = Math.round(
+    Number((pay + payPerHour * hours).toFixed(2)) * 100,
   );
   const totalAvailablePlaces = isNaN(
     parseInt(prolificConfig._participantsHowMany),
