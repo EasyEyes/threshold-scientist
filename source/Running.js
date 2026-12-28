@@ -653,6 +653,18 @@ export default class Running extends Component {
           preparedProlificStudyId: studyId,
           prolificAccess: { ...access, studyId },
         });
+        // Show the new draft in the Prolific column at once, without a
+        // click on Refresh. Only the displayed status is read; a failure
+        // leaves the column as it was.
+        void Promise.resolve(
+          this.props.functions?.getProlificStudySubmissionDetails?.(
+            user,
+            prolificToken,
+            activeExperiment.id,
+            studyId,
+            isCurrentStudy,
+          ),
+        ).catch(() => {});
       }
       if (!isCurrentStudy()) {
         studyWindow?.close();

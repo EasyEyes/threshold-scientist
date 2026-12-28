@@ -298,14 +298,14 @@
 }
 
 // The study's own facts, under the accounts and above the gray box: Device
-// compatibility, URL, Sound profiles. Each has a small gray label over its
-// value, and each has a row of its own, so every value starts at the left
-// edge and has the full width.
+// compatibility, URL, Sound profiles. Each is one line: its name, then its
+// content on the same line (Denis, 2026-12-27: the names over the contents
+// used too much space). A long statement runs on under its name.
 .study-facts {
   list-style: none;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.6rem 2rem;
+  gap: 0.2rem 2rem;
   margin: 0.4rem 0 0.6rem !important;
   padding: 0;
   font-size: 1rem;
@@ -313,56 +313,39 @@
 
   .study-fact {
     flex: 0 0 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.05rem;
+    display: block;
     min-width: 0;
+    line-height: 1.5;
     color: var(--ink);
   }
 
-  // Sound profiles has a row of its own under the URL, so its long statement
-  // ("N (M unique) for microphones, N (M unique) for loudspeakers") is on one
-  // line. Where it still has to wrap (a phone), balancing the two lines puts
-  // the break at the comma, one line per device.
-  .sound-profiles-status .fact-content {
-    text-wrap: balance;
-  }
-
-  // Each label is green with a small icon before it: a computer, a link, a
-  // sound wave. Only Device compatibility can be clicked; its chevron and
-  // its underline under the pointer say so.
+  // Each name is green, and the first two have a small icon before them: a
+  // computer, a link. Only Device compatibility can be clicked; its chevron
+  // and its underline under the pointer say so.
   .fact-title {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    font-size: 0.82rem;
+    margin-right: 0.5rem;
+    font-size: 0.9rem;
     font-weight: 500;
-    line-height: 1.35;
+    white-space: nowrap;
     color: var(--accent-ink);
 
     i {
+      margin-right: 0.35rem;
       font-size: 0.98rem;
-      line-height: 1;
       color: inherit;
     }
   }
 
   .fact-content {
-    max-width: 100%;
-    line-height: 1.5;
     color: var(--ink);
   }
 
   // Device compatibility opens the full statement. What says so is its
-  // label: green, with a small computer before it and a chevron after. The
-  // statement itself is plain text. The label and the statement are one
+  // name: green, with a small computer before it and a chevron after. The
+  // statement itself is plain text. The name and the statement are one
   // button, so a click anywhere on either opens it.
   .compat-open {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.05rem;
+    display: block;
     width: 100%;
     margin: 0;
     padding: 0;
@@ -370,21 +353,18 @@
     border-radius: 6px;
     background: none;
     font: inherit;
+    line-height: inherit;
     text-align: left;
     color: inherit;
     cursor: pointer;
 
     .fact-title {
       .compat-chevron {
-        margin-left: -0.12rem;
+        display: inline-block;
+        margin: 0 0 0 0.3rem;
         font-size: 0.62rem;
         transition: transform 0.15s ease;
       }
-    }
-
-    .experiment-needs {
-      display: block;
-      line-height: 1.55;
     }
 
     &:hover {
@@ -411,6 +391,7 @@
   .study-url {
     display: inline-flex;
     align-items: center;
+    vertical-align: bottom;
     gap: 0.4rem;
     max-width: 100%;
     min-width: 0;
@@ -493,12 +474,14 @@
 // where it fits: the stage's main value and its status label; then, for the
 // spreadsheet, its fixed values in a row.
 //
-// Two kinds of small label, the same family (small, monospaced, tinted):
-//   a status, which can change: a pill with a dot (RUNNING MODE). Gray when
-//     not live yet, green when live or finished, amber when it waits for
-//     the scientist;
-//   a fixed value of the study: a white highlight with no dot, beside its
-//     name (_language, Estimated time).
+// Under its heading, each part has its name (the spreadsheet's file, the
+// Pavlovia repository, the Prolific study), then:
+//   a status, which can change: a patch of two lines (Study ready to run
+//     online. / RUNNING MODE). Gray when not live yet, green when live or
+//     finished, amber when it waits for the scientist;
+//   the study's parameters, which do not: a small two-column table, names
+//     and values in the same plain style, like the spreadsheet they are
+//     from (_language, _phrasesColumnName, _online2Minutes).
 .study-stages {
   --stage-gutter: 2.25rem;
   --stage-node: 1.5rem;
@@ -546,9 +529,8 @@
     column-gap: var(--stage-gutter);
   }
 
-  // A column: its heading row, then its main value with the status label
-  // beside it (the label drops under it when the column is too narrow), then
-  // its fixed values.
+  // A column: its heading row, then its name on a line of its own, then its
+  // status patch or its parameters.
   .stage {
     position: relative;
     display: flex;
@@ -694,7 +676,11 @@
   }
 
   // ---- what a stage says ----
-  .stage-main {
+  // The name of a part's own thing (the Pavlovia repository, the Prolific
+  // study) is its top entry, on a line of its own, in the same type as the
+  // spreadsheet's file name.
+  .stage-main,
+  .stage-name {
     min-width: 0;
     font-size: 1.12rem;
     font-weight: 600;
@@ -706,161 +692,147 @@
       font-size: inherit;
       font-weight: inherit;
     }
-
-    // A long sentence (for example Pavlovia's advice when a study is
-    // inactive) is set as text, not as a heading.
-    &.stage-main-long {
-      font-size: 1rem;
-      font-weight: 500;
-      letter-spacing: 0;
-      line-height: 1.4;
-    }
   }
 
-  .stage-todo .stage-main {
+  .stage-name {
+    flex: 0 0 100%;
+  }
+
+  // Not there yet: gray. The Prolific study's name is shown before the
+  // study exists, gray like "None yet" under it.
+  .stage-todo .stage-main,
+  .stage-todo .stage-name {
     font-weight: 500;
     color: var(--ink-4);
   }
 
-  // The row of small labels under the main value.
-  .stage-tags {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: 0.35rem;
-  }
-
-  .stage-chip {
-    font-family: var(--mono);
-    font-size: 0.74rem;
-    font-weight: 500;
-    line-height: 1.35;
-  }
-
-  // A status, which can change: a pill with a dot. Green while running,
-  // gray otherwise.
-  .stage-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.42rem;
-    padding: 0.2rem 0.65rem 0.2rem 0.55rem;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--ink) 7%, transparent);
-    letter-spacing: 0.06em;
-    color: var(--ink-2);
-
-    &::before {
-      content: "";
-      flex: none;
-      width: 0.42rem;
-      height: 0.42rem;
-      border-radius: 50%;
-      background: var(--ink-3);
-    }
-
-    &.stage-chip-green {
-      background: var(--green-tint);
-      color: var(--accent-ink);
-
-      &::before {
-        background: var(--green);
-      }
-    }
-
-    &.stage-chip-amber {
-      background: var(--stage-amber-bg);
-      color: var(--stage-amber-ink);
-
-      &::before {
-        background: var(--stage-amber-ink);
-      }
-    }
-  }
-
-  // The fixed values of the study: each name in plain gray with its value
-  // beside it on a white highlight. The highlight is the same small label as
-  // the status pill but squarer and with no dot: it marks a value, it is not
-  // a control, and it does not change. _language (and _phrasesColumnName)
-  // follow the file name on its line. Estimated time comes under them: its
-  // label on a line of its own, then its two estimates, one per line.
-  .stage-facts {
-    display: contents;
-  }
-
-  .stage-fact {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 0.4rem;
-    min-width: 0;
-
-    dt {
-      font-size: 0.82rem;
-      line-height: 1.35;
-      white-space: nowrap;
-      color: var(--ink-3);
-    }
-
-    dd {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      gap: 0.25rem 0.7rem;
-      min-width: 0;
-    }
-  }
-
-  // The estimates are a small table that starts at the left edge, under the
-  // label: names in one column, equals signs in the next, results in the
-  // third, so the signs and the results line up whatever the names' lengths.
-  .stage-fact-time {
-    flex: 0 0 100%;
-    display: block;
-    margin-top: 0.15rem;
-
-    dt {
-      margin-bottom: 0.2rem;
-    }
-
-    dd {
-      display: grid;
-      grid-template-columns: max-content max-content minmax(0, 1fr);
-      justify-items: start;
-      align-items: baseline;
-      gap: 0.3rem 0.35rem;
-    }
-  }
-
-  // Estimated time: each estimate is its name, an equals sign, and then the
-  // number of minutes on the highlight. Only the result is highlighted. The
-  // three pieces take their places in the table above.
-  .stage-eq {
-    display: contents;
-    font-size: 0.8rem;
-    line-height: 1.35;
-  }
-
-  .stage-eq-name {
-    color: var(--ink-2);
-  }
-
-  .stage-eq-sign {
-    color: var(--ink-3);
-  }
-
-  .stage-hl {
+  // A status, which can change: a patch of two lines, what it means for the
+  // scientist and the mode ("Study ready to run online." over "RUNNING
+  // MODE"). Green while running, gray otherwise; for Prolific also amber.
+  // Nothing in it is bold.
+  .stage-status {
     max-width: 100%;
-    padding: 0.14rem 0.42rem 0.16rem;
-    border-radius: 6px;
-    // White on the gray panel, with a hairline so its edge is clear.
-    background: var(--paper);
-    box-shadow: inset 0 0 0 1px var(--rule);
-    font-family: var(--mono);
-    font-size: 0.76rem;
-    font-weight: 500;
+    padding: 0.34rem 0.7rem 0.38rem;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--ink) 7%, transparent);
+
+    p {
+      font-weight: 400;
+      overflow-wrap: anywhere;
+      color: var(--ink-2);
+    }
+
+    .stage-status-text {
+      font-size: 0.9rem;
+      line-height: 1.35;
+    }
+
+    .stage-status-mode {
+      margin-top: 0.08rem;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.06em;
+      line-height: 1.4;
+      text-transform: uppercase;
+    }
+
+    &.stage-status-green {
+      background: var(--green-tint);
+
+      p {
+        color: var(--accent-ink);
+      }
+    }
+
+    &.stage-status-amber {
+      background: var(--stage-amber-bg);
+
+      p {
+        color: var(--stage-amber-ink);
+      }
+    }
+  }
+
+  // A Prolific study's count ("3/10 in progress"): plain text. The status
+  // patch, when there is one, follows it on the same line where it fits.
+  .stage-count {
+    min-width: 0;
+    font-size: 0.95rem;
+    font-weight: 400;
     line-height: 1.35;
     overflow-wrap: anywhere;
     color: var(--ink);
-    cursor: default;
+  }
+
+  // The study's parameters, kept together as a small table with the two
+  // columns of the spreadsheet they come from: names in the first, values in
+  // the second, both in the same plain style. Nothing here is a control, so
+  // nothing looks like one.
+  .stage-facts {
+    flex: 0 0 100%;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.1rem 1.25rem;
+    max-width: 100%;
+
+    // A narrow window leaves each part little width: the two columns move
+    // closer, so a short value ("15 minutes") is not broken mid-word.
+    @media screen and (min-width: 761px) and (max-width: 920px) {
+      column-gap: 0.6rem;
+    }
+  }
+
+  .stage-fact {
+    display: contents;
+
+    dt,
+    dd {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      line-height: 1.4;
+      color: var(--ink-2);
+    }
+
+    dt {
+      white-space: nowrap;
+    }
+
+    dd {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  // EasyEyes's own rough estimate of the study's duration is not a
+  // parameter, so it comes last, a little apart, in the same style as the
+  // rows above it.
+  .stage-fact-estimate {
+    dt,
+    dd {
+      padding-top: 0.28rem;
+    }
+
+    // Its name is longer than any parameter's. Where a part is narrow, the
+    // row leaves the two columns and is one line across the part, so the
+    // name does not squeeze the values; if even that has no room, the
+    // amount goes under the name, whole.
+    @media screen and (min-width: 761px) and (max-width: 1100px),
+      screen and (max-width: 370px) {
+      grid-column: 1 / -1;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 1.25rem;
+      padding-top: 0.28rem;
+
+      dt,
+      dd {
+        padding-top: 0;
+      }
+
+      dd {
+        overflow-wrap: normal;
+      }
+    }
   }
 
   // Narrow window: the three parts run down the page, a line between them.
@@ -935,10 +907,10 @@
   }
 
   .study-facts {
-    gap: 0.35rem 2rem;
+    gap: 0.1rem 2rem;
     margin: 0.25rem 0 0.55rem !important;
 
-    .compat-open .experiment-needs,
+    .study-fact,
     .study-url a {
       line-height: 1.4;
     }
@@ -970,12 +942,11 @@
   }
 
   .study-facts {
-    gap: 0.1rem 2rem;
+    gap: 0 2rem;
     margin: 0.1rem 0 0.3rem !important;
 
-    .compat-open .experiment-needs,
-    .study-url a,
-    .sound-profiles-status .fact-content {
+    .study-fact,
+    .study-url a {
       line-height: 1.3;
     }
   }

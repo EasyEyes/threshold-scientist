@@ -179,6 +179,7 @@ export default class StatusLines extends Component {
         previousExperimentLanguage,
         previousExperimentPhrasesColumnName,
         previousRecruitmentInformation,
+        previousProlificConfig,
       },
       // currentStep,
       // completedSteps,
@@ -226,6 +227,21 @@ export default class StatusLines extends Component {
     )
       .toString()
       .trim();
+
+    // The name of the Prolific study, as EasyEyes names it when it creates
+    // one (prolificIntegration.js): _online1InternalName if the spreadsheet
+    // sets it, otherwise the name of the Pavlovia repository. Most
+    // scientists do not know the two names are the same, so the Run page
+    // shows the name under Prolific too, to find the study there later.
+    const prolificInternalName = (
+      (viewingPreviousExperiment
+        ? previousProlificConfig?._online1InternalName
+        : user?.currentExperiment?._online1InternalName) ?? ""
+    )
+      .toString()
+      .trim();
+    const prolificStudyName =
+      prolificInternalName || effectiveProjectNameLowerCase || "";
 
     // A file has been chosen, or a compiled study is open.
     const studyChosen = !!filename || viewingPreviousExperiment;
@@ -535,7 +551,9 @@ export default class StatusLines extends Component {
                 ? previousExperimentStatus === "RUNNING"
                 : experimentStatus === "RUNNING"
             }
+            repoName={effectiveProjectNameLowerCase || ""}
             prolific={showExperimentURL ? prolificStudyStatus : ""}
+            prolificName={prolificStudyName}
           />
         )}
       </>

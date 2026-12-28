@@ -46,21 +46,13 @@ const StageHead = ({ name, children }) => (
   </div>
 );
 
-// A fixed value of the study (_language): its name, then its value on a white
-// highlight.
-const Fact = ({ label, value }) => (
-  <div className="stage-fact">
+// A row of the study's small table, as in the spreadsheet: a parameter's name
+// in the first column and its value in the second, both in the same plain
+// style. Nothing here is a control.
+const Fact = ({ label, value, className = "" }) => (
+  <div className={`stage-fact${className ? ` ${className}` : ""}`}>
     <dt>{label}</dt>
-    <dd>
-      {(value ?? "")
-        .toString()
-        .split(", ")
-        .map((part, index) => (
-          <span className="stage-hl" key={index}>
-            {part}
-          </span>
-        ))}
-    </dd>
+    <dd>{(value ?? "").toString()}</dd>
   </div>
 );
 
@@ -74,36 +66,36 @@ const withMinutes = (text) => {
   return t;
 };
 
-// The estimated time. The text is "EasyEyes=28, _online2Minutes=40": two
-// estimates, each a name and a number of minutes. EasyEyes is our own rule of
-// thumb, worked out from the table; _online2Minutes is what the table itself
-// says. Each is shown as its name, an equals sign, and the number with its
-// unit on a white highlight. A study compiled long ago may have only a bare
-// number, which is shown on its own.
-const EstimatedTime = ({ value }) => (
-  <div className="stage-fact stage-fact-time">
-    <dt>Estimated time</dt>
-    <dd>
-      {(value ?? "")
-        .toString()
-        .split(", ")
-        .map((part, index) => {
-          const at = part.indexOf("=");
-          const name = at === -1 ? "" : part.slice(0, at);
-          const amount = at === -1 ? part : part.slice(at + 1);
-          return (
-            <span className="stage-eq" key={index}>
-              {name && (
-                <>
-                  <span className="stage-eq-name">{name}</span>
-                  <span className="stage-eq-sign">=</span>
-                </>
-              )}
-              <span className="stage-hl">{withMinutes(amount)}</span>
-            </span>
-          );
-        })}
-    </dd>
+// The two times of a study, from the text "EasyEyes=28, _online2Minutes=40".
+// _online2Minutes is a parameter: the value the spreadsheet itself gives.
+// EasyEyes is not: it is our own rough estimate, worked out from the table.
+// A study compiled long ago may have only a bare number, which was that
+// estimate.
+const readTimes = (text) => {
+  const times = { estimate: "", online2Minutes: null };
+  (text ?? "")
+    .toString()
+    .split(", ")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .forEach((part) => {
+      const at = part.indexOf("=");
+      const name = at === -1 ? "" : part.slice(0, at).trim();
+      const amount = (at === -1 ? part : part.slice(at + 1)).trim();
+      if (name === "_online2Minutes") times.online2Minutes = amount;
+      else times.estimate = amount;
+    });
+  return times;
+};
+
+// A stage's status, as a patch of two lines: what it means for the scientist
+// ("Study ready to run online.") and the mode it is in ("RUNNING MODE").
+// Green when live or finished, amber when it waits for the scientist, gray
+// otherwise. No bold.
+const StageStatus = ({ text, mode, look }) => (
+  <div className={`stage-status${look ? ` stage-status-${look}` : ""}`}>
+    {text && <p className="stage-status-text">{text}</p>}
+    {mode && <p className="stage-status-mode">{mode}</p>}
   </div>
 );
 
@@ -114,7 +106,9 @@ const StudyStages = ({
   minutes,
   pavlovia,
   pavloviaRunning,
+  repoName,
   prolific,
+  prolificName,
 }) => {
   const [pavloviaMode, pavloviaText] = splitStatus(pavlovia);
   const [prolificMode, prolificText] = splitStatus(prolific);
@@ -124,12 +118,13 @@ const StudyStages = ({
     ? "todo"
     : PROLIFIC_LOOK[prolificMode.toLowerCase()] || "on";
   const prolificReached = !["todo", "draft"].includes(prolificState);
-  const prolificChip =
+  const prolificLook =
     prolificState === "live" || prolificState === "done"
-      ? " stage-chip-green"
+      ? "green"
       : prolificState === "hold"
-      ? " stage-chip-amber"
+      ? "amber"
       : "";
+  const times = readTimes(minutes);
 
   return (
     <section className="study-stages" aria-label="Study">
@@ -143,12 +138,24 @@ const StudyStages = ({
             <i className="bi bi-check"></i>
           </StageHead>
           <p className="stage-main">{file}</p>
+          {/* The study's parameters, together, as the two columns of the
+              spreadsheet they come from. EasyEyes's own rough estimate
+              follows them in the same style. */}
           <dl className="stage-facts">
             <Fact label="_language" value={language} />
             {phrasesColumnName && (
               <Fact label="_phrasesColumnName" value={phrasesColumnName} />
             )}
-            {minutes && <EstimatedTime value={minutes} />}
+            {times.online2Minutes !== null && (
+              <Fact label="_online2Minutes" value={times.online2Minutes} />
+            )}
+            {times.estimate && (
+              <Fact
+                className="stage-fact-estimate"
+                label="Estimated time EasyEyes"
+                value={withMinutes(times.estimate)}
+              />
+            )}
           </dl>
         </div>
 
@@ -160,26 +167,15 @@ const StudyStages = ({
           <StageHead name="Pavlovia repository">
             {pavloviaState === "live" ? "" : "2"}
           </StageHead>
+          {/* The repository's name is the top entry; its status patch follows. */}
           {pavlovia ? (
             <>
-              <p
-                className={`stage-main${
-                  pavloviaText.length > 34 ? " stage-main-long" : ""
-                }`}
-              >
-                {pavloviaText}
-              </p>
-              {pavloviaMode && (
-                <div className="stage-tags">
-                  <p
-                    className={`stage-chip${
-                      pavloviaRunning ? " stage-chip-green" : ""
-                    }`}
-                  >
-                    {pavloviaMode}
-                  </p>
-                </div>
-              )}
+              {repoName && <p className="stage-name">{repoName}</p>}
+              <StageStatus
+                text={pavloviaText}
+                mode={pavloviaMode}
+                look={pavloviaRunning ? "green" : ""}
+              />
             </>
           ) : (
             <p className="stage-main">None yet</p>
@@ -196,19 +192,24 @@ const StudyStages = ({
               "3"
             )}
           </StageHead>
+          {/* The Prolific study's name is always the top entry, once
+              there is a repository: EasyEyes gives the Prolific study that
+              name. It is gray, like "None yet", until the study exists. */}
+          {pavlovia && prolificName && (
+            <p className="stage-name">{prolificName}</p>
+          )}
+          {/* The count ("3/10 in progress") is plain text, and is shown
+              once the study has been published: live, paused, awaiting
+              review, completed. A draft has no count. The status word is in
+              a patch beside the count, except while the study is live, when
+              the green node above already says so. */}
           {prolific ? (
             <>
-              <p
-                className={`stage-main${
-                  prolificText.length > 34 ? " stage-main-long" : ""
-                }`}
-              >
-                {prolificText}
-              </p>
-              {prolificMode && (
-                <div className="stage-tags">
-                  <p className={`stage-chip${prolificChip}`}>{prolificMode}</p>
-                </div>
+              {prolificReached && prolificText && (
+                <p className="stage-count">{prolificText}</p>
+              )}
+              {prolificState !== "live" && prolificMode && (
+                <StageStatus mode={prolificMode} look={prolificLook} />
               )}
             </>
           ) : (

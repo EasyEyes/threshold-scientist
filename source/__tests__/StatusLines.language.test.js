@@ -205,6 +205,144 @@ describe("StatusLines _phrasesColumnName", () => {
   });
 });
 
+describe("StatusLines study stages", () => {
+  const opened = {
+    ...baseProps,
+    currentStep: "running",
+    activeExperiment: { id: 7, name: "RsvpAndSound8" },
+    projectName: "RsvpAndSound8",
+    newRepo: null,
+  };
+
+  it("lists _online2Minutes with the parameters, and the EasyEyes estimated time after them", () => {
+    render(<StatusLines {...opened} />);
+
+    const online = screen.getByText("_online2Minutes").closest(".stage-fact");
+    const estimate = screen
+      .getByText("Estimated time EasyEyes")
+      .closest(".stage-fact");
+    expect(online).toHaveTextContent("_online2Minutes6");
+    expect(estimate).toHaveTextContent("Estimated time EasyEyes5 minutes");
+    expect(
+      screen.getByText("_language").closest(".stage-fact").nextElementSibling,
+    ).toBe(online);
+    expect(online.nextElementSibling).toBe(estimate);
+    expect(estimate).toHaveClass("stage-fact-estimate");
+    expect(online).not.toHaveClass("stage-fact-estimate");
+  });
+
+  it("shows only the rough estimate for a study stored with a bare number", () => {
+    render(
+      <StatusLines
+        {...opened}
+        previousExperimentViewed={{
+          ...previousExperimentViewed,
+          previousExperimentDuration: "28",
+        }}
+      />,
+    );
+
+    expect(screen.queryByText("_online2Minutes")).not.toBeInTheDocument();
+    expect(screen.getByText("28 minutes")).toBeInTheDocument();
+  });
+
+  it("heads the Pavlovia column with the repository name, over a two-line status patch", () => {
+    const { container } = render(<StatusLines {...opened} />);
+
+    const pavlovia = container.querySelectorAll(".study-stages .stage")[1];
+    expect(pavlovia.querySelector(".stage-name")).toHaveTextContent(
+      "RsvpAndSound8",
+    );
+    const status = pavlovia.querySelector(".stage-status");
+    expect(status).toHaveClass("stage-status-green");
+    expect([...status.children].map((line) => line.textContent)).toEqual([
+      "Study ready to run online.",
+      "RUNNING MODE",
+    ]);
+  });
+
+  it("names the Prolific study even before there is one", () => {
+    const { container, rerender } = render(<StatusLines {...opened} />);
+    const prolific = () =>
+      container.querySelectorAll(".study-stages .stage")[2];
+    expect(prolific()).toHaveClass("stage-todo");
+    expect(prolific().querySelector(".stage-name")).toHaveTextContent(
+      "RsvpAndSound8",
+    );
+    expect(prolific().querySelector(".stage-main")).toHaveTextContent(
+      "None yet",
+    );
+
+    rerender(
+      <StatusLines
+        {...opened}
+        prolificStudyStatus="Unpublished. 0/10 in progress"
+      />,
+    );
+    expect(prolific()).not.toHaveClass("stage-todo");
+    expect(prolific().querySelector(".stage-name")).toHaveTextContent(
+      "RsvpAndSound8",
+    );
+    // A draft shows its status word in a patch, with no count.
+    expect(
+      [...prolific().querySelector(".stage-status").children].map(
+        (line) => line.textContent,
+      ),
+    ).toEqual(["Unpublished"]);
+    expect(prolific()).not.toHaveTextContent("in progress");
+  });
+
+  it("shows a published Prolific study's count as plain text, beside its status patch unless it is live", () => {
+    const { container, rerender } = render(
+      <StatusLines
+        {...opened}
+        prolificStudyStatus="Active. 3/10 in progress"
+      />,
+    );
+    const prolific = () =>
+      container.querySelectorAll(".study-stages .stage")[2];
+    expect(prolific().querySelector(".stage-count")).toHaveTextContent(
+      "3/10 in progress",
+    );
+    expect(prolific().querySelector(".stage-status")).toBeNull();
+    expect(prolific()).not.toHaveTextContent("Active");
+
+    rerender(
+      <StatusLines
+        {...opened}
+        prolificStudyStatus="Paused. 3/10 in progress"
+      />,
+    );
+    expect(prolific().querySelector(".stage-count")).toHaveTextContent(
+      "3/10 in progress",
+    );
+    expect(prolific().querySelector(".stage-status")).toHaveClass(
+      "stage-status-amber",
+    );
+    expect(prolific().querySelector(".stage-status")).toHaveTextContent(
+      "Paused",
+    );
+  });
+
+  it("uses _online1InternalName as the Prolific study name when the study sets it", () => {
+    const { container } = render(
+      <StatusLines
+        {...opened}
+        prolificStudyStatus="Active. 3/10 in progress"
+        previousExperimentViewed={{
+          ...previousExperimentViewed,
+          previousProlificConfig: { _online1InternalName: "Sound pilot B" },
+        }}
+      />,
+    );
+
+    const prolific = container.querySelectorAll(".study-stages .stage")[2];
+    expect(prolific.querySelector(".stage-name")).toHaveTextContent(
+      "Sound pilot B",
+    );
+  });
+});
+
 describe("StatusLines on the Run page", () => {
   it("goes back to the Compiler page, as the New button used to", () => {
     const handleSetActivateExperiment = jest.fn();

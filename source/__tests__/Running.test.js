@@ -477,13 +477,17 @@ describe("Running Prolific study creation", () => {
   it("opens a newly created Prolific study after the first click", async () => {
     const user = { currentExperiment: {} };
     const activeExperiment = { id: 42 };
+    const getProlificStudySubmissionDetails = jest.fn();
     const running = new Running({
       user,
       activeExperiment,
       projectName: "Contrast sensitivity",
       prolificToken: "token",
       currentProlificConfig: eligibleConfig,
-      functions: { handleUpdateUser: jest.fn() },
+      functions: {
+        handleUpdateUser: jest.fn(),
+        getProlificStudySubmissionDetails,
+      },
     });
     running.setState = (update) => {
       running.state = { ...running.state, ...update };
@@ -518,6 +522,14 @@ describe("Running Prolific study creation", () => {
       prolificStudyState: "ready",
       preparedProlificStudyId: "study-123",
     });
+    // The new draft's status is read at once, for the Prolific column.
+    expect(getProlificStudySubmissionDetails).toHaveBeenCalledWith(
+      user,
+      "token",
+      42,
+      "study-123",
+      expect.any(Function),
+    );
   });
 
   it("creates a draft from the selected previous study's persisted config", async () => {
