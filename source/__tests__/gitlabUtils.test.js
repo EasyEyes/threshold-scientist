@@ -268,6 +268,101 @@ describe("gitlabUtils - Upload Progress", () => {
 });
 
 describe("getDataFolderCsvLength", () => {
+  it("counts a missing data folder as zero even with strict error handling", async () => {
+    const {
+      getDataFolderCsvLength,
+    } = require("../../threshold/preprocess/gitlabUtils");
+    const {
+      GitLabOAuthClient,
+    } = require("../../threshold/preprocess/auth/gitlabOAuthClient");
+    const missingTree = Object.assign(new Error("404 Tree Not Found"), {
+      status: 404,
+      responseMessage: "404 Tree Not Found",
+      endpoint: "/projects/42/repository/tree/?path=data&per_page=100",
+    });
+    const client = {
+      apiRequest: jest.fn().mockRejectedValue(missingTree),
+      getAccessToken: jest.fn().mockReturnValue("test-token"),
+    };
+    GitLabOAuthClient.loadFromStorage.mockReturnValue(client);
+
+    await expect(
+      getDataFolderCsvLength(
+        { accessToken: "test-token" },
+        { id: 42 },
+        { throwOnError: true },
+      ),
+    ).resolves.toEqual([0, false]);
+  });
+
+  it("does not turn a later-page missing-tree failure into a zero count", async () => {
+    const {
+      getDataFolderCsvLength,
+    } = require("../../threshold/preprocess/gitlabUtils");
+    const {
+      GitLabOAuthClient,
+    } = require("../../threshold/preprocess/auth/gitlabOAuthClient");
+    const firstPage = {
+      json: jest
+        .fn()
+        .mockResolvedValue([{ name: "session.csv", type: "blob" }]),
+      headers: {
+        get: jest.fn((name) =>
+          name === "Link"
+            ? '<https://gitlab.pavlovia.org/api/v4/projects/42/repository/tree/?path=data&page=2&per_page=100>; rel="next"'
+            : null,
+        ),
+      },
+    };
+    const missingTree = Object.assign(new Error("404 Tree Not Found"), {
+      status: 404,
+      responseMessage: "404 Tree Not Found",
+      endpoint: "/projects/42/repository/tree/?path=data&page=2&per_page=100",
+    });
+    const client = {
+      apiRequest: jest
+        .fn()
+        .mockResolvedValueOnce(firstPage)
+        .mockRejectedValueOnce(missingTree),
+      getAccessToken: jest.fn().mockReturnValue("test-token"),
+    };
+    GitLabOAuthClient.loadFromStorage.mockReturnValue(client);
+
+    await expect(
+      getDataFolderCsvLength(
+        { accessToken: "test-token" },
+        { id: 42 },
+        { throwOnError: true },
+      ),
+    ).rejects.toThrow("404 Tree Not Found");
+  });
+
+  it("does not mistake a missing project for an empty data folder", async () => {
+    const {
+      getDataFolderCsvLength,
+    } = require("../../threshold/preprocess/gitlabUtils");
+    const {
+      GitLabOAuthClient,
+    } = require("../../threshold/preprocess/auth/gitlabOAuthClient");
+    const missingProject = Object.assign(new Error("404 Project Not Found"), {
+      status: 404,
+      responseMessage: "404 Project Not Found",
+    });
+    const client = {
+      apiRequest: jest.fn().mockRejectedValue(missingProject),
+      getAccessToken: jest.fn().mockReturnValue("test-token"),
+    };
+    GitLabOAuthClient.loadFromStorage.mockReturnValue(client);
+
+    await expect(
+      getDataFolderCsvLength(
+        { accessToken: "test-token" },
+        { id: 42 },
+        { throwOnError: true },
+      ),
+    ).rejects.toThrow("404 Project Not Found");
+  });
+
   it("reports data-folder failures when strict error handling is requested", async () => {
     const {
       getDataFolderCsvLength,

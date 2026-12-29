@@ -31,6 +31,28 @@ export type DropdownProps = {
 const isExperiment = (project: Project): boolean =>
   project.name !== "EasyEyesResources";
 
+const scientistTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const sessionStartedAt = new Date();
+
+export const formatDateColumnHeader = (
+  sessionDate: Date,
+  timeZone: string,
+): string => {
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    timeZoneName: "longOffset",
+  });
+  const parts = formatter.formatToParts(sessionDate);
+  const gmt = parts.find((part) => part.type === "timeZoneName")!.value;
+  const offset = gmt === "GMT" ? "UTC+00:00" : gmt.replace("GMT", "UTC");
+  return `Date (${timeZone}, ${offset})`;
+};
+
+const dateColumnHeader = formatDateColumnHeader(
+  sessionStartedAt,
+  scientistTimeZone,
+);
+
 const formatProjectDate = (dateStr: string): string =>
   new Date(dateStr).toLocaleString(undefined, {
     year: "2-digit",
@@ -39,6 +61,7 @@ const formatProjectDate = (dateStr: string): string =>
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
+    timeZone: scientistTimeZone,
   });
 
 const getButtonText = (
@@ -128,7 +151,7 @@ const buildModalHTML = (
         <button type="button" id="experiment-refresh-btn" class="experiment-refresh-btn">Refresh</button>
         <label class="experiment-csv-filter" for="experiment-csv-min">
           Require
-          <input type="number" id="experiment-csv-min" class="experiment-csv-min-input" min="0" step="1" value="1" aria-label="Minimum number of CSV files" />
+          <input type="number" id="experiment-csv-min" class="experiment-csv-min-input" min="0" step="1" value="0" aria-label="Minimum number of CSV files" />
           + CSV files.
         </label>
       </div>
@@ -137,7 +160,7 @@ const buildModalHTML = (
           <thead><tr>
             <th data-sort-column="name" aria-sort="none"><button type="button" class="experiment-sort-button" data-sort-key="name">Study name<span class="experiment-sort-indicator" aria-hidden="true"></span></button></th>
             <th data-sort-column="csvCount" aria-sort="none"><button type="button" class="experiment-sort-button" data-sort-key="csvCount"># of CSV files<span class="experiment-sort-indicator" aria-hidden="true"></span></button></th>
-            <th data-sort-column="date" aria-sort="descending"><button type="button" class="experiment-sort-button" data-sort-key="date">Date<span class="experiment-sort-indicator" aria-hidden="true">▼</span></button></th>
+            <th data-sort-column="date" aria-sort="descending"><button type="button" class="experiment-sort-button" data-sort-key="date">${dateColumnHeader}<span class="experiment-sort-indicator" aria-hidden="true">▼</span></button></th>
           </tr></thead>
           <tbody id="experiment-table-body">${rows}</tbody>
         </table>
@@ -200,7 +223,7 @@ const openModal = (
 
       let sortKey: SortKey = "date";
       let sortDirection: SortDirection = "desc";
-      let minimumCsvFiles = 1;
+      let minimumCsvFiles = 0;
 
       // Counts arrive independently, a few repositories at a time. Unknown
       // counts stay visible until known to be below the requested minimum.

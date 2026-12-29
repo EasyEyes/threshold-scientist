@@ -25,7 +25,7 @@ jest.mock("../../threshold/preprocess/gitlabSearch", () => ({
 
 import React from "react";
 import { render, waitFor, fireEvent, act } from "@testing-library/react";
-import { Dropdown } from "../components/Dropdown";
+import { Dropdown, formatDateColumnHeader } from "../components/Dropdown";
 import Swal from "sweetalert2";
 import {
   getDataFolderCsvLength,
@@ -836,12 +836,40 @@ describe("Dropdown – CSV counts, sorting, and minimum filter", () => {
       [...document.querySelectorAll(".experiment-sort-button")].map(
         (button) => button.childNodes[0].textContent,
       ),
-    ).toEqual(["Study name", "# of CSV files", "Date"]);
+    ).toEqual([
+      "Study name",
+      "# of CSV files",
+      expect.stringMatching(/^Date \(.+, UTC[+-]\d{2}:\d{2}\)$/),
+    ]);
 
     const minimum = document.getElementById("experiment-csv-min");
-    expect(minimum.value).toBe("1");
+    expect(minimum.value).toBe("0");
     expect(minimum.min).toBe("0");
     expect(minimum.step).toBe("1");
+  });
+
+  it.each([
+    ["summer", "2026-07-01T12:00:00Z", "UTC-04:00"],
+    ["winter", "2026-12-21T12:00:00Z", "UTC-05:00"],
+  ])(
+    "uses the New York %s offset from the session date",
+    (_season, sessionDate, offset) => {
+      expect(
+        formatDateColumnHeader(new Date(sessionDate), "America/New_York"),
+      ).toBe(`Date (America/New_York, ${offset})`);
+    },
+  );
+
+  it("writes a zero offset explicitly for UTC", () => {
+    expect(
+      formatDateColumnHeader(new Date("2026-12-21T12:00:00Z"), "UTC"),
+    ).toBe("Date (UTC, UTC+00:00)");
+  });
+
+  it("preserves a non-hour UTC offset", () => {
+    expect(
+      formatDateColumnHeader(new Date("2026-12-21T12:00:00Z"), "Asia/Kolkata"),
+    ).toBe("Date (Asia/Kolkata, UTC+05:30)");
   });
 
   it("shows CSV counts and hides only studies below the minimum", async () => {
@@ -851,16 +879,24 @@ describe("Dropdown – CSV counts, sorting, and minimum filter", () => {
     ]);
     await openPicker();
 
-    await waitFor(() =>
+    await waitFor(() => {
+      expect(
+        document.querySelector(
+          "[data-project-id='1'] .experiment-csv-count-cell",
+        ),
+      ).toHaveTextContent("0");
       expect(
         document.querySelector(
           "[data-project-id='2'] .experiment-csv-count-cell",
         ),
-      ).toHaveTextContent("7"),
-    );
-    expect(document.querySelector("[data-project-id='1']")).toBeNull();
+      ).toHaveTextContent("7");
+    });
 
     const minimum = document.getElementById("experiment-csv-min");
+    fireEvent.input(minimum, { target: { value: "1" } });
+    expect(document.querySelector("[data-project-id='1']")).toBeNull();
+    expect(document.querySelector("[data-project-id='2']")).toBeInTheDocument();
+
     fireEvent.input(minimum, { target: { value: "0" } });
     expect(document.querySelector("[data-project-id='1']")).toBeInTheDocument();
     expect(
@@ -963,6 +999,9 @@ describe("Dropdown – CSV counts, sorting, and minimum filter", () => {
     ]);
     await openPicker();
 
+    fireEvent.input(document.getElementById("experiment-csv-min"), {
+      target: { value: "1" },
+    });
     fireEvent.input(document.getElementById("experiment-search"), {
       target: { value: "data" },
     });
@@ -986,6 +1025,9 @@ describe("Dropdown – CSV counts, sorting, and minimum filter", () => {
     const user = makeUser(1);
     await openPicker(user);
 
+    fireEvent.input(document.getElementById("experiment-csv-min"), {
+      target: { value: "1" },
+    });
     await waitFor(() =>
       expect(
         document.querySelector(
@@ -1037,6 +1079,44 @@ describe("Dropdown – CSV counts, sorting, and minimum filter", () => {
     );
     expect(document.querySelector("[data-project-id='1']")).toBe(firstRow);
     expect(document.querySelector("[data-project-id='2']")).toBe(secondRow);
+  });
+  it("ignores a stale zero count from before Refresh", async () => {
+    let resolveOldCount;
+    let refreshed = false;
+    getDataFolderCsvLength.mockImplementation((_user, project) => {
+      if (!refreshed && project.id === 1)
+        return new Promise((resolve) => {
+          resolveOldCount = resolve;
+        });
+      return Promise.resolve([refreshed && project.id === 1 ? 4 : 1, false]);
+    });
+    const user = makeUser(1);
+    await openPicker(user);
+    fireEvent.input(document.getElementById("experiment-csv-min"), {
+      target: { value: "1" },
+    });
+
+    refreshed = true;
+    const refreshButton = document.getElementById("experiment-refresh-btn");
+    fireEvent.click(refreshButton);
+    await waitFor(() => expect(refreshButton.disabled).toBe(false));
+    await waitFor(() =>
+      expect(
+        document.querySelector(
+          "[data-project-id='1'] .experiment-csv-count-cell",
+        ),
+      ).toHaveTextContent("4"),
+    );
+
+    await act(async () => {
+      resolveOldCount([0, false]);
+    });
+    expect(
+      document.querySelector(
+        "[data-project-id='1'] .experiment-csv-count-cell",
+      ),
+    ).toHaveTextContent("4");
+    expect(document.querySelector("[data-project-id='1']")).toBeInTheDocument();
   });
 });
 
