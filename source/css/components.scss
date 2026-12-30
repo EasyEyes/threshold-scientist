@@ -126,6 +126,19 @@ table {
   }
 }
 
+@keyframes experiment-csv-loading-dot {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.35;
+  }
+  30% {
+    transform: translateY(-0.2rem);
+    opacity: 1;
+  }
+}
+
 .bi.bi-arrow-repeat.icon-spin,
 .bi.bi-arrow-clockwise.icon-spin {
   display: inline-block;
@@ -181,7 +194,8 @@ table {
 }
 
 .experiment-csv-min-input {
-  width: 3.5rem;
+  box-sizing: border-box;
+  width: 3rem;
   padding: 0.4rem 0.25rem;
   border: 1px solid #ccc;
   border-radius: 0.35rem;
@@ -244,13 +258,14 @@ table {
     z-index: 1;
 
     th {
+      vertical-align: middle;
       text-align: left;
       padding: 0.75rem 1rem;
       font-weight: 600;
       border-bottom: 2px solid #ddd;
 
       &:nth-child(2) {
-        text-align: right;
+        text-align: center;
         white-space: nowrap;
       }
     }
@@ -308,8 +323,39 @@ table {
           width: 1%;
           color: #666;
           font-size: 0.9rem;
-          text-align: right;
+          text-align: center;
           white-space: nowrap;
+
+          &.experiment-csv-count-unavailable {
+            color: #999;
+          }
+
+          .experiment-csv-loading {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.16rem;
+            height: 1em;
+
+            > span {
+              width: 0.22rem;
+              height: 0.22rem;
+              border-radius: 50%;
+              background: currentColor;
+              animation: experiment-csv-loading-dot 1.05s ease-in-out infinite;
+
+              &:nth-child(2) {
+                animation-delay: 0.15s;
+              }
+
+              &:nth-child(3) {
+                animation-delay: 0.3s;
+              }
+
+              @media (prefers-reduced-motion: reduce) {
+                animation: none;
+              }
+            }
+          }
         }
 
         &.experiment-date-cell {

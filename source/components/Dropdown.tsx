@@ -7,6 +7,8 @@ import {
 } from "../../threshold/preprocess/gitlabUtils";
 import { searchProjectsByName } from "../../threshold/preprocess/gitlabSearch";
 import { ensureValidToken } from "../../threshold/preprocess/auth/ensureValidToken";
+import { GitLabOAuthClient } from "../../threshold/preprocess/auth/gitlabOAuthClient";
+import { getAuthConfig } from "../../threshold/preprocess/auth/config";
 import { redirectToOauth2 } from "../../threshold/preprocess/user";
 
 export type Project = {
@@ -77,11 +79,50 @@ const getButtonText = (
 };
 
 type CsvCountMap = Map<number, number | null>;
+type CsvCountErrorTitleMap = Map<number, string>;
 type SortKey = "name" | "csvCount" | "date";
 type SortDirection = "asc" | "desc";
 type PaginationState = "ready" | "loadingMore" | "refreshing" | "paused";
 
 const MAX_CONCURRENT_CSV_COUNT_REQUESTS = 4;
+const CSV_COUNT_INITIAL_RETRY_DELAY_MS = 1000;
+const CSV_COUNT_MAX_RETRY_DELAY_MS = 30000;
+
+const isRetryableCsvCountError = (error: unknown): boolean => {
+  const { status } = error as { status?: number };
+  const message = error instanceof Error ? error.message : "";
+  if (
+    status === 401 ||
+    status === 403 ||
+    status === 404 ||
+    message.includes("AUTH_TOKEN") ||
+    message === "Not authenticated"
+  )
+    return false;
+  if (
+    typeof status === "number" &&
+    status >= 400 &&
+    status < 500 &&
+    status !== 408 &&
+    status !== 429
+  )
+    return false;
+  return true;
+};
+
+const csvCountErrorTitle = (error: unknown): string => {
+  const { status } = error as { status?: number };
+  const message = error instanceof Error ? error.message : "";
+  if (status === 404) return "CSV file count unavailable; study data not found";
+  if (status === 403) return "CSV file count unavailable; access denied";
+  if (
+    status === 401 ||
+    message.includes("AUTH_TOKEN") ||
+    message === "Not authenticated"
+  )
+    return "CSV file count unavailable; sign in again";
+  return "CSV file count unavailable";
+};
 
 const sanitize = (str: string): string =>
   str.replace(/[<>"&]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -90,10 +131,17 @@ const EXPERIMENT_SPINNER_ROW = `<tr id="experiment-spinner-row"><td colspan="3" 
     <i class="bi bi-arrow-clockwise icon-spin"></i>
   </td></tr>`;
 
-const csvCountDisplay = (count: number | null | undefined) => {
-  if (typeof count === "number") return { text: String(count), title: "" };
-  if (count === null) return { text: "—", title: "CSV file count unavailable" };
-  return { text: "…", title: "Counting CSV files" };
+const CSV_COUNT_LOADING_HTML =
+  '<span class="experiment-csv-loading" aria-label="Counting CSV files"><span></span><span></span><span></span></span>';
+
+const csvCountDisplay = (
+  count: number | null | undefined,
+  errorTitle?: string,
+) => {
+  if (typeof count === "number") return { html: String(count), title: "" };
+  if (count === null)
+    return { html: "?", title: errorTitle ?? "CSV file count unavailable" };
+  return { html: CSV_COUNT_LOADING_HTML, title: "Counting CSV files" };
 };
 
 // selectedId: the study that is selected now, if any. Its row is marked.
@@ -101,6 +149,7 @@ const buildTableRows = (
   projects: Project[],
   selectedId: number | undefined,
   csvCounts: CsvCountMap,
+  csvCountErrorTitles: CsvCountErrorTitleMap,
   showSpinner = false,
 ): string => {
   const rows = projects
@@ -115,16 +164,20 @@ const buildTableRows = (
       const mark = isCurrent
         ? `<i class="bi bi-check2 experiment-current-mark" aria-hidden="true"></i>`
         : "";
-      const { text: csvCountText, title: csvCountTitle } = csvCountDisplay(
-        csvCounts.get(proj.id),
+      const csvCount = csvCounts.get(proj.id);
+      const { html: csvCountHtml, title: csvCountTitle } = csvCountDisplay(
+        csvCount,
+        csvCountErrorTitles.get(proj.id),
       );
+      const csvCountClass =
+        csvCount === null ? " experiment-csv-count-unavailable" : "";
       return `<tr data-project-id="${projectId}" class="${rowClass}"${
         isCurrent ? ` aria-current="true"` : ""
       }>
                 <td class="experiment-name-cell">${mark}${projectName}</td>
-                <td class="experiment-csv-count-cell"${
+                <td class="experiment-csv-count-cell${csvCountClass}"${
                   csvCountTitle ? ` title="${csvCountTitle}"` : ""
-                }>${csvCountText}</td>
+                }>${csvCountHtml}</td>
                 <td class="experiment-date-cell">${projectDate}</td>
               </tr>`;
     })
@@ -141,8 +194,14 @@ const buildModalHTML = (
   projects: Project[],
   selectedId: number | undefined,
   csvCounts: CsvCountMap,
+  csvCountErrorTitles: CsvCountErrorTitleMap,
 ): string => {
-  const rows = buildTableRows(projects, selectedId, csvCounts);
+  const rows = buildTableRows(
+    projects,
+    selectedId,
+    csvCounts,
+    csvCountErrorTitles,
+  );
 
   return `
     <div class="experiment-modal-container">
@@ -150,9 +209,9 @@ const buildModalHTML = (
         <input type="text" id="experiment-search" class="swal2-input experiment-search-input" placeholder="Search studies …" aria-label="Search studies" />
         <button type="button" id="experiment-refresh-btn" class="experiment-refresh-btn">Refresh</button>
         <label class="experiment-csv-filter" for="experiment-csv-min">
-          Require
+          Require at least
           <input type="number" id="experiment-csv-min" class="experiment-csv-min-input" min="0" step="1" value="0" aria-label="Minimum number of CSV files" />
-          + CSV files.
+          CSV file.
         </label>
       </div>
       <div class="experiment-table-container">
@@ -183,6 +242,9 @@ const openModal = (
   selectedId?: number,
 ) => {
   const csvCounts: CsvCountMap = new Map();
+  const csvCountErrorTitles: CsvCountErrorTitleMap = new Map();
+  const { clientId, redirectUri } = getAuthConfig();
+  let csvCountClient = GitLabOAuthClient.loadFromStorage(clientId, redirectUri);
   let modalDisposed = false;
   let cleanupModal = () => {};
 
@@ -196,7 +258,7 @@ const openModal = (
       htmlContainer: "experiment-modal-html-container",
       popup: "experiment-modal-popup",
     },
-    html: buildModalHTML(list, selectedId, csvCounts),
+    html: buildModalHTML(list, selectedId, csvCounts, csvCountErrorTitles),
     didOpen: () => {
       const searchInput = document.getElementById(
         "experiment-search",
@@ -225,10 +287,10 @@ const openModal = (
       let sortDirection: SortDirection = "desc";
       let minimumCsvFiles = 0;
 
-      // Counts arrive independently, a few repositories at a time. Unknown
-      // counts stay visible until known to be below the requested minimum.
+      // Only confirmed counts satisfy a positive minimum.
       const countQueue: Project[] = [];
       const requestedCounts = new Set<number>();
+      const countAttempts = new Map<number, number>();
       let activeCountRequests = 0;
       let countGeneration = 0;
 
@@ -263,15 +325,15 @@ const openModal = (
         return direction * comparison || compareNames(a, b);
       };
 
+      const meetsCsvMinimum = (project: Project): boolean => {
+        const count = csvCounts.get(project.id);
+        if (typeof count !== "number") return minimumCsvFiles === 0;
+        return count >= minimumCsvFiles;
+      };
+
       const visibleProjects = (): Project[] => {
         const source = searchActive ? searchResults : loadedProjects;
-        return source
-          .filter((project) => {
-            const count = csvCounts.get(project.id);
-            return typeof count !== "number" || count >= minimumCsvFiles;
-          })
-          .slice()
-          .sort(compareProjects);
+        return source.filter(meetsCsvMinimum).slice().sort(compareProjects);
       };
 
       function applyLocalRowFilter() {
@@ -319,6 +381,7 @@ const openModal = (
           visibleProjects(),
           selectedId,
           csvCounts,
+          csvCountErrorTitles,
           searching || (!searchActive && paginationState === "loadingMore"),
         );
         tableContainer.scrollTop = scrollTop;
@@ -331,13 +394,16 @@ const openModal = (
         const row = tableBody.querySelector<HTMLElement>(
           `[data-project-id="${project.id}"]`,
         );
-        if (!row) return;
+        if (!row) {
+          render();
+          return;
+        }
         const count = csvCounts.get(project.id);
         if (sortKey === "csvCount") {
           render();
           return;
         }
-        if (typeof count === "number" && count < minimumCsvFiles) {
+        if (!meetsCsvMinimum(project)) {
           row.remove();
           if (!tableBody.querySelector(".experiment-row")) render();
           else scheduleAutoLoad();
@@ -346,8 +412,15 @@ const openModal = (
         const cell = row.querySelector<HTMLElement>(
           ".experiment-csv-count-cell",
         )!;
-        const display = csvCountDisplay(count);
-        cell.textContent = display.text;
+        const display = csvCountDisplay(
+          count,
+          csvCountErrorTitles.get(project.id),
+        );
+        cell.classList.toggle(
+          "experiment-csv-count-unavailable",
+          count === null,
+        );
+        cell.innerHTML = display.html;
         if (display.title) cell.title = display.title;
         else cell.removeAttribute("title");
       }
@@ -367,20 +440,39 @@ const openModal = (
           const project = countQueue.shift()!;
           const generation = countGeneration;
           activeCountRequests++;
-          void getDataFolderCsvLength(user!, project, { throwOnError: true })
+          void getDataFolderCsvLength(user!, project, {
+            throwOnError: true,
+            client: csvCountClient,
+          })
             .then((result) => {
               if (modalDisposed || generation !== countGeneration) return;
-              const count = Array.isArray(result)
-                ? Number(result[0])
-                : Number.NaN;
-              csvCounts.set(
-                project.id,
-                Number.isFinite(count) && count >= 0 ? count : null,
-              );
+              if (!Array.isArray(result))
+                throw new Error("Invalid CSV count response");
+              const count = Number(result[0]);
+              if (!Number.isFinite(count) || count < 0)
+                throw new Error("Invalid CSV count response");
+              csvCounts.set(project.id, count);
+              csvCountErrorTitles.delete(project.id);
             })
-            .catch(() => {
-              if (!modalDisposed && generation === countGeneration)
-                csvCounts.set(project.id, null);
+            .catch((error) => {
+              if (modalDisposed || generation !== countGeneration) return;
+              const attempt = countAttempts.get(project.id) ?? 1;
+              if (isRetryableCsvCountError(error)) {
+                csvCountErrorTitles.delete(project.id);
+                countAttempts.set(project.id, attempt + 1);
+                const delay = Math.min(
+                  CSV_COUNT_INITIAL_RETRY_DELAY_MS * 2 ** (attempt - 1),
+                  CSV_COUNT_MAX_RETRY_DELAY_MS,
+                );
+                setTimeout(() => {
+                  if (modalDisposed || generation !== countGeneration) return;
+                  countQueue.push(project);
+                  drainCsvCountQueue();
+                }, delay);
+                return;
+              }
+              csvCountErrorTitles.set(project.id, csvCountErrorTitle(error));
+              csvCounts.set(project.id, null);
             })
             .finally(() => {
               activeCountRequests--;
@@ -395,8 +487,16 @@ const openModal = (
         for (const project of projects) {
           if (requestedCounts.has(project.id)) continue;
           requestedCounts.add(project.id);
-          if (!user) csvCounts.set(project.id, null);
-          else countQueue.push(project);
+          if (!user) {
+            csvCountErrorTitles.set(
+              project.id,
+              "CSV file count unavailable; sign in again",
+            );
+            csvCounts.set(project.id, null);
+          } else {
+            countAttempts.set(project.id, 1);
+            countQueue.push(project);
+          }
         }
         drainCsvCountQueue();
       }
@@ -429,15 +529,17 @@ const openModal = (
                 ?.closest("tr")
                 ?.remove();
               const rows = additions
-                .filter((project) => {
-                  const count = csvCounts.get(project.id);
-                  return typeof count !== "number" || count >= minimumCsvFiles;
-                })
+                .filter(meetsCsvMinimum)
                 .sort(compareProjects);
               if (rows.length)
                 tableBody.insertAdjacentHTML(
                   "beforeend",
-                  buildTableRows(rows, selectedId, csvCounts),
+                  buildTableRows(
+                    rows,
+                    selectedId,
+                    csvCounts,
+                    csvCountErrorTitles,
+                  ),
                 );
               applyLocalRowFilter();
             } else {
@@ -615,12 +717,18 @@ const openModal = (
         csvCounts.clear();
         countQueue.length = 0;
         requestedCounts.clear();
+        countAttempts.clear();
+        csvCountErrorTitles.clear();
         paginationGeneration++;
         paginationState = "refreshing";
 
         try {
           const freshList = await onRefresh();
           if (modalDisposed) return;
+          csvCountClient = GitLabOAuthClient.loadFromStorage(
+            clientId,
+            redirectUri,
+          );
           loadedProjects = freshList.filter(isExperiment);
           requestCsvCounts(loadedProjects);
         } finally {

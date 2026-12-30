@@ -295,6 +295,90 @@ describe("getDataFolderCsvLength", () => {
     ).resolves.toEqual([0, false]);
   });
 
+  it("uses the repository root to confirm zero when a data-tree 404 has an unrecognized message", async () => {
+    const {
+      getDataFolderCsvLength,
+    } = require("../../threshold/preprocess/gitlabUtils");
+    const {
+      GitLabOAuthClient,
+    } = require("../../threshold/preprocess/auth/gitlabOAuthClient");
+    const missingData = Object.assign(new Error("API request failed: 404 "), {
+      status: 404,
+      endpoint: "/projects/42/repository/tree/?path=data&per_page=100",
+    });
+    const rootResponse = {
+      json: jest.fn().mockResolvedValue([
+        { name: "index.html", type: "blob" },
+        { name: "resources", type: "tree" },
+      ]),
+      headers: { get: jest.fn().mockReturnValue(null) },
+    };
+    const client = {
+      apiRequest: jest
+        .fn()
+        .mockRejectedValueOnce(missingData)
+        .mockResolvedValueOnce(rootResponse),
+      getAccessToken: jest.fn().mockReturnValue("test-token"),
+    };
+    GitLabOAuthClient.loadFromStorage.mockReturnValue(client);
+
+    await expect(
+      getDataFolderCsvLength(
+        { accessToken: "test-token" },
+        { id: 42 },
+        { throwOnError: true },
+      ),
+    ).resolves.toEqual([0, false]);
+    expect(client.apiRequest).toHaveBeenCalledTimes(2);
+    expect(client.apiRequest.mock.calls[1][0]).toBe(
+      "/projects/42/repository/tree/?per_page=100",
+    );
+  });
+
+  it("retries the data tree when the repository root proves that data exists", async () => {
+    const {
+      getDataFolderCsvLength,
+    } = require("../../threshold/preprocess/gitlabUtils");
+    const {
+      GitLabOAuthClient,
+    } = require("../../threshold/preprocess/auth/gitlabOAuthClient");
+    const missingData = Object.assign(new Error("API request failed: 404 "), {
+      status: 404,
+      endpoint: "/projects/42/repository/tree/?path=data&per_page=100",
+    });
+    const rootResponse = {
+      json: jest.fn().mockResolvedValue([{ name: "data", type: "tree" }]),
+      headers: { get: jest.fn().mockReturnValue(null) },
+    };
+    const dataResponse = {
+      json: jest
+        .fn()
+        .mockResolvedValue([{ name: "session.csv", type: "blob" }]),
+      headers: { get: jest.fn().mockReturnValue(null) },
+    };
+    const client = {
+      apiRequest: jest
+        .fn()
+        .mockRejectedValueOnce(missingData)
+        .mockResolvedValueOnce(rootResponse)
+        .mockResolvedValueOnce(dataResponse),
+      getAccessToken: jest.fn().mockReturnValue("test-token"),
+    };
+    GitLabOAuthClient.loadFromStorage.mockReturnValue(client);
+
+    await expect(
+      getDataFolderCsvLength(
+        { accessToken: "test-token" },
+        { id: 42 },
+        { throwOnError: true },
+      ),
+    ).resolves.toEqual([1, false]);
+    expect(client.apiRequest).toHaveBeenCalledTimes(3);
+    expect(client.apiRequest.mock.calls[2][0]).toBe(
+      "/projects/42/repository/tree/?path=data&per_page=100",
+    );
+  });
+
   it("does not turn a later-page missing-tree failure into a zero count", async () => {
     const {
       getDataFolderCsvLength,
@@ -384,6 +468,33 @@ describe("getDataFolderCsvLength", () => {
         { throwOnError: true },
       ),
     ).rejects.toThrow("Pavlovia unavailable");
+  });
+
+  it("uses a supplied OAuth client instead of reloading one per study", async () => {
+    const {
+      getDataFolderCsvLength,
+    } = require("../../threshold/preprocess/gitlabUtils");
+    const {
+      GitLabOAuthClient,
+    } = require("../../threshold/preprocess/auth/gitlabOAuthClient");
+    const response = {
+      json: jest.fn().mockResolvedValue([]),
+      headers: { get: jest.fn().mockReturnValue(null) },
+    };
+    const client = {
+      apiRequest: jest.fn().mockResolvedValue(response),
+      getAccessToken: jest.fn().mockReturnValue("test-token"),
+    };
+    GitLabOAuthClient.loadFromStorage.mockClear();
+
+    await expect(
+      getDataFolderCsvLength(
+        { accessToken: "test-token" },
+        { id: 42 },
+        { throwOnError: true, client },
+      ),
+    ).resolves.toEqual([0, false]);
+    expect(GitLabOAuthClient.loadFromStorage).not.toHaveBeenCalled();
   });
 
   it("counts only CSV files, not other entries with csv in their names", async () => {

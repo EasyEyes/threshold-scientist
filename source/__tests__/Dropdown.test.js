@@ -10,6 +10,12 @@ jest.mock("../../threshold/preprocess/auth/ensureValidToken", () => ({
   ensureValidToken: jest.fn().mockResolvedValue(true),
 }));
 
+jest.mock("../../threshold/preprocess/auth/gitlabOAuthClient", () => ({
+  GitLabOAuthClient: {
+    loadFromStorage: jest.fn().mockImplementation(() => ({})),
+  },
+}));
+
 jest.mock("../../threshold/preprocess/user", () => ({
   redirectToOauth2: jest.fn(),
 }));
@@ -846,6 +852,12 @@ describe("Dropdown – CSV counts, sorting, and minimum filter", () => {
     expect(minimum.value).toBe("0");
     expect(minimum.min).toBe("0");
     expect(minimum.step).toBe("1");
+    expect(
+      document
+        .querySelector(".experiment-csv-filter")
+        .textContent.replace(/\s+/g, " ")
+        .trim(),
+    ).toBe("Require at least CSV file.");
   });
 
   it.each([
@@ -1020,26 +1032,125 @@ describe("Dropdown – CSV counts, sorting, and minimum filter", () => {
     jest.useRealTimers();
   });
 
-  it("keeps studies visible when their CSV counts are unavailable", async () => {
-    getDataFolderCsvLength.mockRejectedValue(new Error("Pavlovia unavailable"));
+  it("shares one OAuth client across study count requests", async () => {
+    await openPicker();
+
+    const options = getDataFolderCsvLength.mock.calls.map((call) => call[2]);
+    expect(options).toHaveLength(2);
+    expect(options[0]).toEqual(
+      expect.objectContaining({
+        throwOnError: true,
+        client: expect.any(Object),
+      }),
+    );
+    expect(options[0].client).toBe(options[1].client);
+  });
+
+  it("reloads the shared OAuth client after Refresh refreshes the study list", async () => {
     const user = makeUser(1);
     await openPicker(user);
+    const initialClient = getDataFolderCsvLength.mock.calls[0][2].client;
 
+    const refreshButton = document.getElementById("experiment-refresh-btn");
+    fireEvent.click(refreshButton);
+    await waitFor(() => expect(refreshButton.disabled).toBe(false));
+    await waitFor(() =>
+      expect(getDataFolderCsvLength).toHaveBeenCalledTimes(4),
+    );
+
+    const refreshedClient = getDataFolderCsvLength.mock.calls[2][2].client;
+    expect(refreshedClient).not.toBe(initialClient);
+  });
+
+  it("shows three animated dots while a CSV count is pending", async () => {
+    getDataFolderCsvLength.mockReturnValue(new Promise(() => {}));
+    await openPicker();
+
+    const loading = document.querySelector(
+      "[data-project-id='1'] .experiment-csv-loading",
+    );
+    expect(loading).toBeInTheDocument();
+    expect(loading).toHaveAttribute("aria-label", "Counting CSV files");
+    expect(loading.children).toHaveLength(3);
+  });
+
+  it("keeps retrying a transient count failure and restores a qualifying study", async () => {
+    jest.useFakeTimers();
+    let firstProjectAttempts = 0;
+    getDataFolderCsvLength.mockImplementation(async (_user, project) => {
+      if (project.id === 1) {
+        firstProjectAttempts++;
+        if (firstProjectAttempts <= 2) {
+          if (firstProjectAttempts === 1)
+            throw Object.assign(new Error("Pavlovia temporarily unavailable"), {
+              status: 500,
+            });
+          throw new Error("Pavlovia temporarily unavailable");
+        }
+        return [2, false];
+      }
+      return [1, false];
+    });
+    await openPicker();
     fireEvent.input(document.getElementById("experiment-csv-min"), {
       target: { value: "1" },
     });
+    expect(document.querySelector("[data-project-id='1']")).toBeNull();
+
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(firstProjectAttempts).toBe(2);
+    expect(document.querySelector("[data-project-id='1']")).toBeNull();
+
+    await act(async () => {
+      jest.advanceTimersByTime(2000);
+    });
+    expect(firstProjectAttempts).toBe(3);
+    expect(getDataFolderCsvLength).toHaveBeenCalledTimes(4);
+    expect(
+      document.querySelector(
+        "[data-project-id='1'] .experiment-csv-count-cell",
+      ),
+    ).toHaveTextContent("2");
+  });
+
+  it("shows a non-retryable count lookup as unknown and hides it above zero minimum", async () => {
+    getDataFolderCsvLength.mockRejectedValue(
+      Object.assign(new Error("404 Project Not Found"), { status: 404 }),
+    );
+    const user = makeUser(1);
+    await openPicker(user);
+
     await waitFor(() =>
       expect(
         document.querySelector(
           "[data-project-id='1'] .experiment-csv-count-cell",
         ),
-      ).toHaveTextContent("—"),
+      ).toHaveTextContent("?"),
     );
     expect(rowIds()).toHaveLength(2);
+    expect(
+      document.querySelector(
+        "[data-project-id='1'] .experiment-csv-count-cell",
+      ),
+    ).toHaveAttribute(
+      "title",
+      "CSV file count unavailable; study data not found",
+    );
+    expect(getDataFolderCsvLength).toHaveBeenCalledTimes(2);
+
+    fireEvent.input(document.getElementById("experiment-csv-min"), {
+      target: { value: "1" },
+    });
+    expect(rowIds()).toHaveLength(0);
     expect(getDataFolderCsvLength).toHaveBeenCalledWith(
       user,
       expect.objectContaining({ id: 1 }),
-      { throwOnError: true },
+      expect.objectContaining({
+        throwOnError: true,
+        client: expect.any(Object),
+      }),
     );
   });
   it("preserves existing row nodes as CSV counts arrive", async () => {
