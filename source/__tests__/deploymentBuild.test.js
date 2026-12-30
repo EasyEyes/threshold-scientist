@@ -56,9 +56,11 @@ describe("compiler deployment build", () => {
       ...compilerPackage.devDependencies,
     };
 
-    // webpack compiles ../threshold/preprocess/xlsxExport.ts as part of the
-    // parent compiler bundle, so clean CI installs must provide this package.
+    // The compiler builds xlsxExport and vocoderPhraseScript before CI
+    // installs Threshold's own dependencies.
     expect(declaredDependencies).toHaveProperty("exceljs");
+    expect(declaredDependencies).toHaveProperty("marked");
+    expect(declaredDependencies).toHaveProperty("@types/marked");
   });
 
   beforeEach(() => {
