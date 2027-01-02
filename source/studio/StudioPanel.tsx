@@ -513,7 +513,7 @@ export default function StudioPanel({
             EasyEyes <span className="ee-brand-studio">Studio</span>
             <span
               className="studio-beta"
-              title="The Studio is in beta — the Compiler tab is unchanged"
+              title="The Studio is in beta — the Compile tab is unchanged"
             >
               beta
             </span>
@@ -599,8 +599,8 @@ export default function StudioPanel({
               !name.trim()
                 ? "Give the experiment a name"
                 : signedIn && onDownloadSource
-                ? `Download ${name.trim()}.raw.source.zip: the table plus every resource it names — the files uploaded here and those in your EasyEyesResources — ready to share or to drop on the Compiler tab`
-                : `Download ${name.trim()}.raw.source.zip: the table plus the files uploaded here. Sign in on the Compiler tab to include the resources from your EasyEyesResources too`
+                ? `Download ${name.trim()}.raw.source.zip: the table plus every resource it names — the files uploaded here and those in your EasyEyesResources — ready to share or to drop on the Compile tab`
+                : `Download ${name.trim()}.raw.source.zip: the table plus the files uploaded here. Sign in on the Compile tab to include the resources from your EasyEyesResources too`
             }
             onClick={async () => {
               setDownloading(true);
@@ -634,7 +634,7 @@ export default function StudioPanel({
               !previewSupported()
                 ? "Running locally needs a browser with service workers"
                 : !signedIn
-                ? "Sign in on the Compiler tab to run locally"
+                ? "Sign in on the Compile tab to run locally"
                 : errorCount > 0
                 ? "Fix the compiler errors first"
                 : !name.trim()
@@ -669,12 +669,12 @@ export default function StudioPanel({
             }
             title={
               !signedIn
-                ? "Sign in on the Compiler tab to compile"
+                ? "Sign in on the Compile tab to compile"
                 : errorCount > 0
                 ? "Fix the compiler errors first"
                 : !name.trim()
                 ? "Give the experiment a name"
-                : "Compile from the Studio: the same checks as the Compiler tab, but the experiment is uploaded as a thin repository — the shared EasyEyes runtime is loaded from a published, versioned copy instead of being copied into it."
+                : "Compile from the Studio: the same checks as the Compile tab, but the experiment is uploaded as a thin repository — the shared EasyEyes runtime is loaded from a published, versioned copy instead of being copied into it."
             }
             onClick={async () => {
               setCompiling(true);

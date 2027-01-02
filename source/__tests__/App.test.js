@@ -412,7 +412,7 @@ describe("empty repository view lifecycle", () => {
     expect(getByRole("button", { name: "Refresh" })).toBeEnabled();
     expect(container.querySelectorAll(".icon-holder")).toHaveLength(2);
 
-    // The way back is "Back to Compiler page", under the account lines
+    // The way back is "Back to Compile page", under the account lines
     // (StatusLines.js); this screen no longer has a New button.
     expect(
       screen.queryByRole("button", { name: "New" }),

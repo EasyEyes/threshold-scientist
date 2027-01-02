@@ -176,7 +176,7 @@ export function ResourcePanel({
       )}
       {needed.length > 0 && !signedIn && (
         <p className="panel-note">
-          Sign in on the Compiler tab to check these against the files you have
+          Sign in on the Compile tab to check these against the files you have
           already uploaded to EasyEyesResources.
         </p>
       )}

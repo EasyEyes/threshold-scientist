@@ -70,7 +70,7 @@ export async function getPavloviaToken(): Promise<string> {
     config.redirectUri,
   );
   if (!client)
-    throw new Error("Sign in on the Compiler tab to use the assistant.");
+    throw new Error("Sign in on the Compile tab to use the assistant.");
   await client.ensureValidToken();
   return client.getAccessToken();
 }

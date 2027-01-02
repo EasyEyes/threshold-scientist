@@ -815,7 +815,7 @@ export default class Running extends Component {
         {!studyReadyToRun && (
           <div className="green-status-banner">
             {repositoryIsEmpty ? (
-              "Compilation did not produce any experiment files. Go back to the Compiler page to compile the experiment again."
+              "Compilation did not produce any experiment files. Go back to the Compile page to compile the experiment again."
             ) : needsPavloviaCredit ? (
               <>
                 <div>
@@ -888,7 +888,7 @@ export default class Running extends Component {
         </div>
         <div className="link-set">
           <div className="link-set-buttons">
-            {/* There is no New button here: "Back to Compiler page", under
+            {/* There is no New button here: "Back to Compile page", under
                 the account lines (StatusLines.js), does what it did. */}
             {studyActions.showRun && (
               <>

@@ -461,35 +461,24 @@
   }
 }
 
-// The study's stages (components/StudyStages.js): where a study stands once a
-// file has been chosen, in a gray box under the status lines.
+// Where a study stands, under the status lines once a file is chosen
+// (components/StudyStages.js): three columns of plain text in a gray box,
+// Spreadsheet, Pavlovia repository, Prolific study to recruit online.
 //
-// The box holds one thing, a three-column table: Spreadsheet, Pavlovia
-// repository, Prolific online recruiter. A thin vertical line stands between two
-// columns. Each column opens with its heading row: a node, the stage's name,
-// and the track that runs on to the next node and ends in an open arrowhead.
-// The node is a check when the stage is done, a dot with a slow halo while it
-// is running, a number while it is still to come; the track is green once the
-// next stage is reached and dotted until then. Under the heading, on one line
-// where it fits: the stage's main value and its status label; then, for the
-// spreadsheet, its fixed values in a row.
+// Each column has a heading row: a node, the column's name, and a track
+// that runs on to the next node and ends in an open arrowhead. The node says
+// one of three things: the step's number in gray when it is not started,
+// the number in a green ring while it is under way, a green check when it
+// is done. The track is green once the next step is started and dotted
+// until then.
 //
-// Under its heading, each part has its name (the spreadsheet's file, the
-// Pavlovia repository, the Prolific study), then:
-//   a status, which can change: a patch of two lines (Study ready to run
-//     online. / RUNNING MODE). Gray when not live yet, green when live or
-//     finished, amber when it waits for the scientist;
-//   the study's parameters, which do not: a small two-column table, names
-//     and values in the same plain style, like the spreadsheet they are
-//     from (_language, _phrasesColumnName, _online2Minutes).
+// Under the heading: the name of the column's own thing (the spreadsheet's
+// file, the Pavlovia repository, the Prolific study), then its facts, one
+// to a row, all in the same ink. Nothing is highlighted and there are no
+// lines between the columns.
 .study-stages {
   --stage-gutter: 2.25rem;
   --stage-node: 1.5rem;
-  // Amber, for a stage that is waiting for the scientist (a Prolific study
-  // that is paused or has submissions to review). The only color here that
-  // is not gray or the EasyEyes green.
-  --stage-amber-ink: #b45309;
-  --stage-amber-bg: #fbeedb;
 
   margin: 0 0 0.5rem;
   padding: 0.7rem 1.25rem 0.75rem;
@@ -529,8 +518,7 @@
     column-gap: var(--stage-gutter);
   }
 
-  // A column: its heading row, then its name on a line of its own, then its
-  // status patch or its parameters.
+  // A column: its heading row, then its name, then its rows.
   .stage {
     position: relative;
     display: flex;
@@ -539,18 +527,6 @@
     align-content: flex-start;
     gap: 0.3rem 0.7rem;
     min-width: 0;
-
-    // The line between this part and the next, in the middle of the gap,
-    // from under the heading row to the foot of the parts.
-    &:not(:last-child)::after {
-      content: "";
-      position: absolute;
-      top: calc(var(--stage-node) + 0.55rem);
-      bottom: 0.1rem;
-      right: calc(var(--stage-gutter) / -2);
-      width: 1px;
-      background: var(--rule);
-    }
   }
 
   // ---- the heading row: node, name, track ----
@@ -606,8 +582,8 @@
       position: absolute;
       top: 50%;
       right: 1px;
-      width: 0.5rem;
-      height: 0.5rem;
+      width: 0.75rem;
+      height: 0.75rem;
       border-top: 2px solid var(--track);
       border-right: 2px solid var(--track);
       border-top-right-radius: 1px;
@@ -624,55 +600,32 @@
     display: none;
   }
 
+  // The last heading is the longest ("Prolific study to recruit online") and
+  // has no track after it. Where a column is too narrow for it on one line,
+  // it takes two; the heading row keeps its height, so the three names under
+  // the headings stay in line.
+  @media screen and (max-width: 1240px) {
+    .stage:last-child .stage-kicker {
+      white-space: normal;
+    }
+  }
+
   // Done: a check on green.
   .stage-done .stage-node {
     background: var(--green);
     box-shadow: none;
   }
 
-  .stage-done .stage-kicker,
-  .stage-on .stage-kicker,
-  .stage-live .stage-kicker,
-  .stage-hold .stage-kicker {
-    color: var(--ink-2);
-  }
-
-  // Waiting for the scientist: an amber ring with a dot, and no halo.
-  .stage-hold .stage-node {
-    box-shadow: inset 0 0 0 2px var(--stage-amber-ink);
-
-    &::after {
-      content: "";
-      width: 0.55rem;
-      height: 0.55rem;
-      border-radius: 50%;
-      background: var(--stage-amber-ink);
-    }
-  }
-
-  // Reached: a green ring with a dot. While it is running, a halo spreads
-  // from it, slowly.
-  .stage-on .stage-node,
-  .stage-live .stage-node {
+  // Active, under way: the step's number in green, in a green ring.
+  .stage-active .stage-node {
     box-shadow: inset 0 0 0 2px var(--green);
-
-    &::after {
-      content: "";
-      width: 0.55rem;
-      height: 0.55rem;
-      border-radius: 50%;
-      background: var(--green);
-    }
+    font-weight: 700;
+    color: var(--green);
   }
 
-  .stage-live .stage-node::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: 50%;
-    box-shadow: 0 0 0 2px var(--green);
-    opacity: 0;
-    animation: stage-halo 2.6s ease-out infinite;
+  .stage-done .stage-kicker,
+  .stage-active .stage-kicker {
+    color: var(--ink-2);
   }
 
   // ---- what a stage says ----
@@ -706,62 +659,22 @@
     color: var(--ink-4);
   }
 
-  // A status, which can change: a patch of two lines, what it means for the
-  // scientist and the mode ("Study ready to run online." over "RUNNING
-  // MODE"). Green while running, gray otherwise; for Prolific also amber.
-  // Nothing in it is bold.
-  .stage-status {
-    max-width: 100%;
-    padding: 0.34rem 0.7rem 0.38rem;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--ink) 7%, transparent);
-
-    p {
-      font-weight: 400;
-      overflow-wrap: anywhere;
-      color: var(--ink-2);
-    }
-
-    .stage-status-text {
-      font-size: 0.9rem;
-      line-height: 1.35;
-    }
-
-    .stage-status-mode {
-      margin-top: 0.08rem;
-      font-family: var(--mono);
-      font-size: 0.72rem;
-      letter-spacing: 0.06em;
-      line-height: 1.4;
-      text-transform: uppercase;
-    }
-
-    &.stage-status-green {
-      background: var(--green-tint);
-
-      p {
-        color: var(--accent-ink);
-      }
-    }
-
-    &.stage-status-amber {
-      background: var(--stage-amber-bg);
-
-      p {
-        color: var(--stage-amber-ink);
-      }
-    }
-  }
-
-  // A Prolific study's count ("3/10 in progress"): plain text. The status
-  // patch, when there is one, follows it on the same line where it fits.
-  .stage-count {
+  // One fact about a stage, on a row of its own: what the Pavlovia status
+  // means and its mode ("Study ready to run online.", "RUNNING MODE"), a
+  // Prolific study's count and status ("10/10 in progress", "Awaiting
+  // review"). Plain text in the page's ink, none of it highlighted.
+  .stage-row {
+    flex: 0 0 100%;
     min-width: 0;
     font-size: 0.95rem;
     font-weight: 400;
     line-height: 1.35;
     overflow-wrap: anywhere;
     color: var(--ink);
+  }
+
+  .stage-row + .stage-row {
+    margin-top: -0.18rem;
   }
 
   // The study's parameters, kept together as a small table with the two
@@ -803,25 +716,22 @@
     }
   }
 
-  // EasyEyes's own rough estimate of the study's duration is not a
-  // parameter, so it comes last, a little apart, in the same style as the
-  // rows above it.
+  // EasyEyes's own estimate of the study's duration is not a parameter, so
+  // it comes last, a little apart, in the same style as the rows above it.
   .stage-fact-estimate {
     dt,
     dd {
       padding-top: 0.28rem;
     }
 
-    // Its name is longer than any parameter's. Where a part is narrow, the
-    // row leaves the two columns and is one line across the part, so the
-    // name does not squeeze the values; if even that has no room, the
-    // amount goes under the name, whole.
-    @media screen and (min-width: 761px) and (max-width: 1100px),
-      screen and (max-width: 370px) {
+    // Where a column is at its narrowest, the amount ("15 minutes") would
+    // break after its number. There the row is one line across the column,
+    // the amount right after the name.
+    @media screen and (min-width: 761px) and (max-width: 920px) {
       grid-column: 1 / -1;
       display: flex;
       flex-wrap: wrap;
-      gap: 0 1.25rem;
+      gap: 0 0.6rem;
       padding-top: 0.28rem;
 
       dt,
@@ -854,33 +764,11 @@
       &:last-child {
         padding-bottom: 0;
       }
-
-      &::after {
-        display: none;
-      }
     }
 
     .stage-line {
       display: none;
     }
-  }
-}
-
-@keyframes stage-halo {
-  0% {
-    transform: scale(1);
-    opacity: 0.45;
-  }
-  70%,
-  100% {
-    transform: scale(1.75);
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .study-stages .stage-live .stage-node::before {
-    animation: none;
   }
 }
 

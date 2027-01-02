@@ -307,7 +307,7 @@ export default class StatusLines extends Component {
                 onClick={() => functions.handleSetActivateExperiment("REFRESH")}
               >
                 <i className="bi bi-arrow-left" aria-hidden="true"></i>
-                <span>Back to Compiler page</span>
+                <span>Back to Compile page</span>
               </button>
               {user && (
                 <button

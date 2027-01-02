@@ -1168,7 +1168,7 @@ export default class App extends Component {
     if (!this.state.accessToken || !this.state.user) {
       await Swal.fire({
         title: "Sign in to compile",
-        text: "Compiling uploads the experiment to your Pavlovia account. Sign in on the Compiler tab, then compile from the Studio.",
+        text: "Compiling uploads the experiment to your Pavlovia account. Sign in on the Compile tab, then compile from the Studio.",
         confirmButtonColor: "#666",
       });
       return false;
@@ -1215,7 +1215,7 @@ export default class App extends Component {
       placeholder?.close?.();
       await Swal.fire({
         title: "Sign in to preview",
-        text: "The preview reads the fonts, forms and other resources your table names from your EasyEyesResources. Sign in on the Compiler tab, then preview from the Studio.",
+        text: "The preview reads the fonts, forms and other resources your table names from your EasyEyesResources. Sign in on the Compile tab, then preview from the Studio.",
         confirmButtonColor: "#666",
       });
       return false;
@@ -1468,9 +1468,9 @@ export default class App extends Component {
                   from the list) is its own page with its own name, so a
                   scientist can refer to it. */}
               {viewingPreviousExperiment || currentStep === "running" ? (
-                <h1>EasyEyes Run</h1>
+                <h1>Run</h1>
               ) : (
-                <h1>EasyEyes Compiler</h1>
+                <h1>Compile</h1>
               )}
             </div>
           </div>

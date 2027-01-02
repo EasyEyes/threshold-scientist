@@ -1,6 +1,6 @@
 // Where a study stands, shown in a gray box under the status lines once a
 // file has been chosen: three stages on a track, Spreadsheet, Pavlovia
-// repository, Prolific online recruiter, each with its own facts. Every value
+// repository, Prolific study to recruit online, each with its own facts. Every value
 // is worked out by StatusLines.js and passed in. Styles:
 // css/StatusLines.scss.
 //
@@ -9,33 +9,31 @@
 import React from "react";
 
 // "RUNNING MODE. Study ready to run online." -> ["RUNNING MODE", "Study ready
-// to run online."]. The first part is shown as a small label, the rest as the
-// stage's main line. Text without a ". " is all main line.
+// to run online."]. Each part is shown on a row of its own. Text without a
+// ". " is all second part.
 const splitStatus = (text) => {
   const s = (text ?? "").toString().trim();
   const at = s.indexOf(". ");
   return at === -1 ? ["", s] : [s.slice(0, at), s.slice(at + 2)];
 };
 
-// Prolific's own word for the state of a study (the `status` field of its
-// API), and how the Prolific stage looks for each. Three colors only:
-//   gray   not live yet (a draft, scheduled, or on its way to being live)
-//   green  live, with the slow halo, or finished, with a check
-//   amber  waiting for the scientist (paused, or submissions to review)
-// A word that is not in this list (Prolific may add one) is shown as reached,
-// in green, with a gray label.
-const PROLIFIC_LOOK = {
-  unpublished: "draft",
-  scheduled: "draft",
-  publishing: "draft",
-  active: "live",
-  paused: "hold",
-  "awaiting review": "hold",
-  completed: "done",
+// Prolific's own words (the `status` field of its API) for a study that is
+// not published yet. With any other word the study has been published:
+// active, paused, awaiting review, completed, or a word Prolific adds later.
+const PROLIFIC_NOT_PUBLISHED = ["unpublished", "scheduled", "publishing"];
+
+// "3/10 in progress" -> { taken: 3, places: 10 }: how many of the study's
+// places are taken. Text without such a count gives null.
+const readCount = (text) => {
+  const found = /(\d+)\s*\/\s*(\d+)/.exec((text ?? "").toString());
+  return found ? { taken: Number(found[1]), places: Number(found[2]) } : null;
 };
 
-// A stage's heading row: its node (a check, a dot, or its number), its name,
-// and the track that runs on to the next stage and ends in an arrowhead.
+// A stage's heading row: its node, its name, and the track that runs on to
+// the next stage and ends in an arrowhead. The node has three states: the
+// step's number in gray when it is not started, the number in a green ring
+// while it is under way, a green check when it is done. Everything else
+// about a stage is said in words under it.
 const StageHead = ({ name, children }) => (
   <div className="stage-head">
     <span className="stage-node" aria-hidden="true">
@@ -88,16 +86,10 @@ const readTimes = (text) => {
   return times;
 };
 
-// A stage's status, as a patch of two lines: what it means for the scientist
-// ("Study ready to run online.") and the mode it is in ("RUNNING MODE").
-// Green when live or finished, amber when it waits for the scientist, gray
-// otherwise. No bold.
-const StageStatus = ({ text, mode, look }) => (
-  <div className={`stage-status${look ? ` stage-status-${look}` : ""}`}>
-    {text && <p className="stage-status-text">{text}</p>}
-    {mode && <p className="stage-status-mode">{mode}</p>}
-  </div>
-);
+// One line of what a stage says, in plain text. Each item has a row of its
+// own, and none is highlighted.
+const Row = ({ children }) =>
+  children ? <p className="stage-row">{children}</p> : null;
 
 const StudyStages = ({
   file,
@@ -112,18 +104,26 @@ const StudyStages = ({
 }) => {
   const [pavloviaMode, pavloviaText] = splitStatus(pavlovia);
   const [prolificMode, prolificText] = splitStatus(prolific);
-  const pavloviaState = !pavlovia ? "todo" : pavloviaRunning ? "live" : "wait";
-  // "todo" (no study), "draft", "live", "hold", "done", or "on" (see above).
-  const prolificState = !prolific
-    ? "todo"
-    : PROLIFIC_LOOK[prolificMode.toLowerCase()] || "on";
-  const prolificReached = !["todo", "draft"].includes(prolificState);
-  const prolificLook =
-    prolificState === "live" || prolificState === "done"
-      ? "green"
-      : prolificState === "hold"
-      ? "amber"
-      : "";
+  // Done: the spreadsheet is compiled (always, on this page); the Pavlovia
+  // repository is in RUNNING mode; every place of the Prolific study is
+  // taken ("10/10"), or Prolific calls the study completed. Active: the
+  // Prolific study is published and has places left. Otherwise the step is
+  // not started. Prolific's "Awaiting review" plays no part: a scientist
+  // often cannot empty that list. "todo" grays a column that has nothing
+  // yet.
+  const pavloviaDone = !!pavlovia && !!pavloviaRunning;
+  const prolificPublished =
+    !!prolific && !PROLIFIC_NOT_PUBLISHED.includes(prolificMode.toLowerCase());
+  const count = readCount(prolificText);
+  const prolificDone =
+    prolificPublished &&
+    (prolificMode.toLowerCase() === "completed" ||
+      (!!count && count.places > 0 && count.taken >= count.places));
+  const prolificActive = prolificPublished && !prolificDone;
+  const stageClass = (exists, done, active = false) =>
+    `stage${done ? " stage-done" : active ? " stage-active" : ""}${
+      exists ? "" : " stage-todo"
+    }`;
   const times = readTimes(minutes);
 
   return (
@@ -131,7 +131,7 @@ const StudyStages = ({
       <div className="stages-track">
         <div
           className={`stage stage-done${
-            pavloviaState === "live" ? " stage-next-reached" : ""
+            pavloviaDone ? " stage-next-reached" : ""
           }`}
         >
           <StageHead name="Spreadsheet">
@@ -152,7 +152,7 @@ const StudyStages = ({
             {times.estimate && (
               <Fact
                 className="stage-fact-estimate"
-                label="Estimated time EasyEyes"
+                label="Estimated time"
                 value={withMinutes(times.estimate)}
               />
             )}
@@ -160,37 +160,29 @@ const StudyStages = ({
         </div>
 
         <div
-          className={`stage stage-${pavloviaState}${
-            prolificReached ? " stage-next-reached" : ""
+          className={`${stageClass(!!pavlovia, pavloviaDone)}${
+            prolificPublished ? " stage-next-reached" : ""
           }`}
         >
           <StageHead name="Pavlovia repository">
-            {pavloviaState === "live" ? "" : "2"}
+            {pavloviaDone ? <i className="bi bi-check"></i> : "2"}
           </StageHead>
-          {/* The repository's name is the top entry; its status patch follows. */}
+          {/* The repository's name is the top entry; then what its status
+              means for the scientist and its mode, a row each. */}
           {pavlovia ? (
             <>
               {repoName && <p className="stage-name">{repoName}</p>}
-              <StageStatus
-                text={pavloviaText}
-                mode={pavloviaMode}
-                look={pavloviaRunning ? "green" : ""}
-              />
+              <Row>{pavloviaText}</Row>
+              <Row>{pavloviaMode}</Row>
             </>
           ) : (
             <p className="stage-main">None yet</p>
           )}
         </div>
 
-        <div className={`stage stage-${prolificState}`}>
-          <StageHead name="Prolific online recruiter">
-            {prolificState === "done" ? (
-              <i className="bi bi-check"></i>
-            ) : prolificReached ? (
-              ""
-            ) : (
-              "3"
-            )}
+        <div className={stageClass(!!prolific, prolificDone, prolificActive)}>
+          <StageHead name="Prolific study to recruit online">
+            {prolificDone ? <i className="bi bi-check"></i> : "3"}
           </StageHead>
           {/* The Prolific study's name is always the top entry, once
               there is a repository: EasyEyes gives the Prolific study that
@@ -198,19 +190,13 @@ const StudyStages = ({
           {pavlovia && prolificName && (
             <p className="stage-name">{prolificName}</p>
           )}
-          {/* The count ("3/10 in progress") is plain text, and is shown
-              once the study has been published: live, paused, awaiting
-              review, completed. A draft has no count. The status word is in
-              a patch beside the count, except while the study is live, when
-              the green node above already says so. */}
+          {/* The count ("3/10 in progress"), once the study has been
+              published (a draft has none), then Prolific's word for the
+              study's status. A row each. */}
           {prolific ? (
             <>
-              {prolificReached && prolificText && (
-                <p className="stage-count">{prolificText}</p>
-              )}
-              {prolificState !== "live" && prolificMode && (
-                <StageStatus mode={prolificMode} look={prolificLook} />
-              )}
+              {prolificPublished && prolificMode && <Row>{prolificText}</Row>}
+              <Row>{prolificMode || prolificText}</Row>
             </>
           ) : (
             <p className="stage-main">None yet</p>

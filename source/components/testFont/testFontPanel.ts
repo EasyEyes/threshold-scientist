@@ -835,7 +835,7 @@ export const buildTestFontPanel = (): HTMLElement => {
       : fontListing.kind === "idle" || fontListing.kind === "loading"
       ? "Listing your fonts…"
       : fontListing.kind === "failed"
-      ? "Couldn’t list fonts — retry on the Compiler tab"
+      ? "Couldn’t list fonts — retry on the Compile tab"
       : fonts.length
       ? "Choose a font…"
       : "No fonts in EasyEyesResources",

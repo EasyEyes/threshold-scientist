@@ -24,9 +24,9 @@ export type DropdownProps = {
   setSelectedProject: (project: Project) => void;
   style?: React.CSSProperties;
   user?: User;
-  // "field": on the Run page the picker is a field you choose from (the
-  // study's name and date, an arrow at its end), not a gray button. A click
-  // opens the same list.
+  // "field": on the Run page the picker is a gray button, "Select study:",
+  // followed on the same line by the name and date of the study now shown,
+  // as plain text. A click on the button opens the same list.
   variant?: "field";
 };
 
@@ -865,6 +865,12 @@ export const Dropdown = ({
   }, [resolvedList, fetchFreshList, selected, setSelectedProject, user]);
 
   const isField = variant === "field";
+  // The study now shown: its name, or the name of the one just compiled.
+  const fieldName = selected?.id
+    ? selected.name
+    : selected === null
+    ? newExperimentProjectName || ""
+    : "";
   const wrapperClass = isField
     ? "history-dropdown-wrapper history-dropdown-wrapper-field"
     : selected
@@ -894,23 +900,23 @@ export const Dropdown = ({
             style={{ color: "white" }}
           />
         ) : isField ? (
-          <>
-            <span className="study-picker-name">
-              {selected?.id
-                ? selected.name
-                : getButtonText(selected, newExperimentProjectName)}
-            </span>
-            {selected?.id && (
-              <span className="study-picker-date">
-                {formatProjectDate(selected.created_at)}
-              </span>
-            )}
-            <i className="bi bi-chevron-down" aria-hidden="true"></i>
-          </>
+          "Select study:"
         ) : (
           getButtonText(selected, newExperimentProjectName)
         )}
       </button>
+      {/* On the Run page: the study now shown, as plain text after the
+          button. */}
+      {isField && fieldName && (
+        <span className="study-picker-text">
+          <span className="study-picker-name">{fieldName}</span>
+          {selected?.id && (
+            <span className="study-picker-date">
+              {formatProjectDate(selected.created_at)}
+            </span>
+          )}
+        </span>
+      )}
     </div>
   );
 };

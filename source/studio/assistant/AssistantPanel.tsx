@@ -1273,7 +1273,7 @@ export function AssistantPanel({
               </p>
               {!signedIn && (
                 <div className="asst-signin">
-                  Sign in on the Compiler tab to use the assistant.
+                  Sign in on the Compile tab to use the assistant.
                 </div>
               )}
             </div>
@@ -1404,7 +1404,7 @@ export function AssistantPanel({
               value={draft}
               placeholder={
                 !signedIn
-                  ? "Sign in on the Compiler tab to use the assistant"
+                  ? "Sign in on the Compile tab to use the assistant"
                   : pendingQuestion
                   ? "Your answer…"
                   : "Describe a study or a change…"

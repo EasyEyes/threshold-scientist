@@ -194,7 +194,7 @@ export const showFastCompileProgress = (
       // from the Compiler tab's step dialogs.
       title:
         (mode === "preview" ? "Run locally" : "Compile") +
-        `<span class="ee-fast-compile-beta" title="The Studio is in beta — the Compiler tab is unchanged">beta</span>`,
+        `<span class="ee-fast-compile-beta" title="The Studio is in beta — the Compile tab is unchanged">beta</span>`,
       html:
         `<div id="${CONTAINER_ID}" class="ee-fast-compile" role="status" aria-live="polite">` +
         `<div class="ee-fast-compile-time">0.0 s</div>` +
